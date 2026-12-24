@@ -209,6 +209,12 @@ Firebase mode (requires `app/google-services.json` + deployed rules):
 
 ## 8. Implementation notes
 
+- **App icon:** custom CONVOY emblem (neon "C" ring with three convoy chevrons) in
+  `res/drawable/ic_launcher_{background,foreground,monochrome}.xml` with adaptive icon XML in
+  `res/mipmap-anydpi/` and legacy PNGs in `res/mipmap-*dpi/`.
+- **Privacy:** see [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) for what data the app processes, the
+  Firebase/Facebook/map providers involved, and how account deletion works.
+
 - **Maps:** osmdroid 6.1.20 with Esri Dark Gray Canvas tiles + labels, neon route polyline and custom
   speed/leader markers (`ui/screens/MapStyle.kt`). Do **not** use `TileSourceFactory.MAPNIK`
   (`tile.openstreetmap.org` blocks app User-Agents). A clear app-specific User-Agent is mandatory.
