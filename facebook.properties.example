@@ -1,0 +1,4 @@
+# Copy to facebook.properties (git-ignored) to enable Facebook Login / linking.
+# Also enable the Facebook provider in Firebase Console -> Authentication.
+facebookAppId=
+facebookClientToken=

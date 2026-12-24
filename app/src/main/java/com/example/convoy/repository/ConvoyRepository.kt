@@ -1,0 +1,333 @@
+package com.example.convoy.repository
+
+import android.content.Context
+import com.example.convoy.model.Convoy
+import com.example.convoy.model.ConvoyMember
+import com.example.convoy.model.ConvoyRole
+import com.example.convoy.model.Destination
+import com.example.convoy.model.MemberLocation
+import com.example.convoy.model.User
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.ValueEventListener
+import com.google.android.gms.tasks.Task
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.util.UUID
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+object ConvoyRepository {
+    private val _activeConvoy = MutableStateFlow<Convoy?>(null)
+    val activeConvoy: StateFlow<Convoy?> = _activeConvoy.asStateFlow()
+
+    private var firebaseDb: FirebaseDatabase? = null
+    private var activeValueEventListener: ValueEventListener? = null
+    private var currentConvoyId: String? = null
+    private var initialized = false
+
+    /**
+     * Initialises local persistence and (if configured) Firebase Database.
+     * Safe to call from Application.onCreate().
+     */
+    @Synchronized
+    fun init(context: Context) {
+        LocalDatabase.init(context)
+        if (initialized) return
+        initialized = true
+        firebaseDb = try {
+            FirebaseDatabase.getInstance()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Restores the last active convoy for the signed-in user after an app restart. */
+    fun restoreForCurrentUser() {
+        val user = AuthRepository.currentUser.value ?: return
+        val convoyId = LocalDatabase.getActiveConvoyId(user.userId) ?: return
+        val db = firebaseDb
+        if (db != null) {
+            observeConvoy(convoyId)
+        } else {
+            val convoy = LocalDatabase.loadConvoy(convoyId)
+            if (convoy != null && convoy.members.containsKey(user.userId)) {
+                _activeConvoy.value = convoy
+            } else {
+                LocalDatabase.clearActiveConvoy()
+            }
+        }
+    }
+
+    private fun generateInvitationCode(): String {
+        val allowedChars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        return (1..6)
+            .map { allowedChars.random() }
+            .joinToString("")
+    }
+
+    private fun generateUniqueLocalCode(): String {
+        repeat(20) {
+            val code = generateInvitationCode()
+            if (!LocalDatabase.isCodeTaken(code)) return code
+        }
+        return generateInvitationCode()
+    }
+
+    suspend fun createConvoy(name: String, leaderUser: User): Convoy {
+        if (name.isBlank()) throw IllegalArgumentException("Convoy name is required")
+        val cleanName = name.trim().take(60)
+        val convoyId = "convoy_${UUID.randomUUID().toString().take(8)}"
+        val db = firebaseDb
+
+        val leaderMember = ConvoyMember(
+            userId = leaderUser.userId,
+            username = leaderUser.username,
+            role = ConvoyRole.LEADER,
+            vehicleInfo = leaderUser.vehicleInfo,
+            joinedAt = System.currentTimeMillis(),
+            isOnline = true
+        )
+
+        if (db != null) {
+            var code = generateInvitationCode()
+            var attempts = 0
+            while (attempts < 5) {
+                val existing = db.reference.child("codes").child(code).get().awaitDatabase()
+                if (!existing.exists()) break
+                code = generateInvitationCode()
+                attempts++
+            }
+            val convoy = Convoy(
+                convoyId = convoyId,
+                name = cleanName,
+                leaderId = leaderUser.userId,
+                invitationCode = code,
+                createdAt = System.currentTimeMillis(),
+                destination = null,
+                members = mapOf(leaderUser.userId to leaderMember)
+            )
+            db.reference.child("convoys").child(convoyId).setValue(convoy).awaitDatabase()
+            db.reference.child("codes").child(code).setValue(convoyId).awaitDatabase()
+            setMemberPresence(db, convoyId, leaderUser.userId)
+            _activeConvoy.value = convoy
+            LocalDatabase.setActiveConvoy(convoyId, leaderUser.userId)
+            observeConvoy(convoyId)
+            return convoy
+        }
+
+        // Local mode: fully persisted on device.
+        val code = generateUniqueLocalCode()
+        val convoy = Convoy(
+            convoyId = convoyId,
+            name = cleanName,
+            leaderId = leaderUser.userId,
+            invitationCode = code,
+            createdAt = System.currentTimeMillis(),
+            destination = null,
+            members = mapOf(leaderUser.userId to leaderMember)
+        )
+        LocalDatabase.saveConvoy(convoy)
+        LocalDatabase.setActiveConvoy(convoyId, leaderUser.userId)
+        _activeConvoy.value = convoy
+        return convoy
+    }
+
+    suspend fun joinConvoyByCode(code: String, user: User): Result<Convoy> {
+        val uppercaseCode = code.trim().uppercase()
+        if (uppercaseCode.length != 6) {
+            return Result.failure(IllegalArgumentException("The convoy code must contain 6 characters"))
+        }
+        val db = firebaseDb
+        if (db != null) {
+            return try {
+                val codeSnapshot = db.reference.child("codes").child(uppercaseCode).get().awaitDatabase()
+                val convoyId = codeSnapshot.getValue(String::class.java)
+                    ?: return Result.failure(IllegalArgumentException("Convoy code not found"))
+
+                val convoySnapshot = db.reference.child("convoys").child(convoyId).get().awaitDatabase()
+                val convoy = convoySnapshot.getValue(Convoy::class.java)
+                    ?: return Result.failure(IllegalArgumentException("Convoy is no longer available"))
+
+                val newMember = ConvoyMember(
+                    userId = user.userId,
+                    username = user.username,
+                    role = ConvoyRole.MEMBER,
+                    vehicleInfo = user.vehicleInfo,
+                    joinedAt = System.currentTimeMillis(),
+                    isOnline = true
+                )
+                db.reference.child("convoys").child(convoyId).child("members")
+                    .child(user.userId).setValue(newMember).awaitDatabase()
+                setMemberPresence(db, convoyId, user.userId)
+                LocalDatabase.setActiveConvoy(convoyId, user.userId)
+                observeConvoy(convoyId)
+                val joinedConvoy = convoy.copy(
+                    members = convoy.members + (user.userId to newMember)
+                )
+                _activeConvoy.value = joinedConvoy
+                Result.success(joinedConvoy)
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+        // Local mode
+        val convoyId = LocalDatabase.findConvoyIdByCode(uppercaseCode)
+            ?: return Result.failure(IllegalArgumentException("Convoy code not found"))
+        val convoy = LocalDatabase.loadConvoy(convoyId)
+            ?: return Result.failure(IllegalArgumentException("Convoy is no longer available"))
+        if (convoy.members.containsKey(user.userId)) {
+            LocalDatabase.setActiveConvoy(convoyId, user.userId)
+            _activeConvoy.value = convoy
+            return Result.success(convoy)
+        }
+        val newMember = ConvoyMember(
+            userId = user.userId,
+            username = user.username,
+            role = ConvoyRole.MEMBER,
+            vehicleInfo = user.vehicleInfo,
+            joinedAt = System.currentTimeMillis(),
+            isOnline = true
+        )
+        val updatedConvoy = convoy.copy(members = convoy.members + (user.userId to newMember))
+        LocalDatabase.saveConvoy(updatedConvoy)
+        LocalDatabase.setActiveConvoy(convoyId, user.userId)
+        _activeConvoy.value = updatedConvoy
+        return Result.success(updatedConvoy)
+    }
+
+    fun observeConvoy(convoyId: String) {
+        if (currentConvoyId == convoyId) return
+        val db = firebaseDb ?: return
+        activeValueEventListener?.let {
+            db.reference.child("convoys").child(currentConvoyId ?: "").removeEventListener(it)
+        }
+        currentConvoyId = convoyId
+
+        activeValueEventListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val convoy = snapshot.getValue(Convoy::class.java)
+                if (convoy != null) {
+                    _activeConvoy.value = convoy
+                    convoy.members[AuthRepository.getCurrentUserId()]?.let {
+                        LocalDatabase.setActiveConvoy(convoyId, AuthRepository.getCurrentUserId())
+                    }
+                }
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                // e.g. removed from the convoy (security rules deny access)
+                if (_activeConvoy.value?.convoyId == convoyId || currentConvoyId == convoyId) {
+                    _activeConvoy.value = null
+                    if (LocalDatabase.getActiveConvoyId(AuthRepository.getCurrentUserId()) == convoyId) {
+                        LocalDatabase.clearActiveConvoy()
+                    }
+                }
+            }
+        }
+
+        db.reference.child("convoys").child(convoyId).addValueEventListener(activeValueEventListener!!)
+    }
+
+    fun setDestination(convoyId: String, destination: Destination) {
+        val current = _activeConvoy.value ?: return
+        val updated = current.copy(destination = destination)
+        _activeConvoy.value = updated
+        LocalDatabase.saveConvoy(updated)
+
+        firebaseDb?.reference?.child("convoys")?.child(convoyId)?.child("destination")?.setValue(destination)
+    }
+
+    fun updateMemberLocation(convoyId: String, userId: String, location: MemberLocation) {
+        val current = _activeConvoy.value ?: return
+        val member = current.members[userId] ?: return
+        val updatedMember = member.copy(location = location, isOnline = true)
+        val updatedMembers = current.members + (userId to updatedMember)
+        val updatedConvoy = current.copy(members = updatedMembers)
+        _activeConvoy.value = updatedConvoy
+        LocalDatabase.saveConvoy(updatedConvoy)
+
+        firebaseDb?.reference?.child("convoys")?.child(convoyId)?.child("members")?.child(userId)?.child("location")?.setValue(location)
+    }
+
+    fun transferLeadership(convoyId: String, newLeaderId: String) {
+        val current = _activeConvoy.value ?: return
+        val oldLeaderId = current.leaderId
+
+        val updatedMembers = current.members.mapValues { (uid, member) ->
+            when (uid) {
+                newLeaderId -> member.copy(role = ConvoyRole.LEADER)
+                oldLeaderId -> member.copy(role = ConvoyRole.MEMBER)
+                else -> member
+            }
+        }
+
+        val updated = current.copy(leaderId = newLeaderId, members = updatedMembers)
+        _activeConvoy.value = updated
+        LocalDatabase.saveConvoy(updated)
+
+        firebaseDb?.reference?.child("convoys")?.child(convoyId)?.setValue(updated)
+    }
+
+    fun leaveConvoy(convoyId: String, userId: String) {
+        val current = _activeConvoy.value ?: return
+        val updatedMembers = current.members.filterKeys { it != userId }
+        if (updatedMembers.isEmpty()) {
+            _activeConvoy.value = null
+            LocalDatabase.deleteConvoy(current)
+            firebaseDb?.reference?.child("convoys")?.child(convoyId)?.removeValue()
+            firebaseDb?.reference?.child("codes")?.child(current.invitationCode)?.removeValue()
+            stopObserving()
+        } else {
+            val newLeader = if (current.leaderId == userId) updatedMembers.keys.first() else current.leaderId
+            val finalMembers = updatedMembers.mapValues { (id, m) ->
+                if (id == newLeader) m.copy(role = ConvoyRole.LEADER) else m.copy(role = ConvoyRole.MEMBER)
+            }
+            val updated = current.copy(leaderId = newLeader, members = finalMembers)
+            _activeConvoy.value = updated
+            LocalDatabase.saveConvoy(updated)
+            if (LocalDatabase.getActiveConvoyId(userId) == convoyId) LocalDatabase.clearActiveConvoy()
+            firebaseDb?.reference?.child("convoys")?.child(convoyId)?.child("members")?.child(userId)?.removeValue()
+            firebaseDb?.reference?.child("convoys")?.child(convoyId)?.child("leaderId")?.setValue(newLeader)
+            finalMembers.forEach { (id, member) ->
+                firebaseDb?.reference?.child("convoys")?.child(convoyId)?.child("members")?.child(id)?.setValue(member)
+            }
+            stopObserving()
+        }
+    }
+
+    fun stopObserving() {
+        firebaseDb?.let { db ->
+            activeValueEventListener?.let { db.reference.child("convoys").child(currentConvoyId ?: "").removeEventListener(it) }
+        }
+        activeValueEventListener = null
+        currentConvoyId = null
+    }
+
+    /** Clears all in-memory convoy state (called on sign-out / account deletion). */
+    fun reset() {
+        stopObserving()
+        _activeConvoy.value = null
+    }
+
+    private fun setMemberPresence(db: FirebaseDatabase, convoyId: String, userId: String) {
+        val memberRef = db.reference.child("convoys").child(convoyId).child("members").child(userId)
+        memberRef.child("isOnline").setValue(true)
+        memberRef.child("isOnline").onDisconnect().setValue(false)
+        memberRef.child("location").onDisconnect().removeValue()
+    }
+}
+
+private suspend fun <T> Task<T>.awaitDatabase(): T =
+    suspendCancellableCoroutine { continuation ->
+        addOnSuccessListener { result ->
+            if (continuation.isActive) continuation.resume(result)
+        }
+        addOnFailureListener { error ->
+            if (continuation.isActive) continuation.resumeWithException(error)
+        }
+    }

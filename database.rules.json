@@ -1,0 +1,69 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "codes": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null"
+      }
+    },
+    "convoys": {
+      "$convoyId": {
+        ".read": "auth != null && data.child('members').child(auth.uid).exists()",
+        "name": {
+          ".write": "auth != null && root.child('convoys').child($convoyId).child('leaderId').val() == auth.uid"
+        },
+        "leaderId": {
+          ".write": "auth != null && (root.child('convoys').child($convoyId).child('leaderId').val() == auth.uid || !data.exists())"
+        },
+        "invitationCode": {
+          ".write": "auth != null && root.child('convoys').child($convoyId).child('leaderId').val() == auth.uid"
+        },
+        "destination": {
+          ".write": "auth != null && root.child('convoys').child($convoyId).child('leaderId').val() == auth.uid"
+        },
+        "members": {
+          "$uid": {
+            ".write": "auth != null && ($uid == auth.uid || root.child('convoys').child($convoyId).child('leaderId').val() == auth.uid)",
+            "location": {
+              ".write": "auth != null && $uid == auth.uid"
+            }
+          }
+        }
+      }
+    },
+    "roadReports": {
+      "$convoyId": {
+        ".read": "auth != null && root.child('convoys').child($convoyId).child('members').child(auth.uid).exists()",
+        "$reportId": {
+          ".write": "auth != null && root.child('convoys').child($convoyId).child('members').child(auth.uid).exists()"
+        }
+      }
+    },
+    "messages": {
+      "$convoyId": {
+        ".read": "auth != null && root.child('convoys').child($convoyId).child('members').child(auth.uid).exists()",
+        "$messageId": {
+          ".write": "auth != null && root.child('convoys').child($convoyId).child('members').child(auth.uid).exists()"
+        }
+      }
+    },
+    "ptt": {
+      "$convoyId": {
+        "$uid": {
+          ".read": "auth != null && root.child('convoys').child($convoyId).child('members').child(auth.uid).exists()",
+          ".write": "auth != null && $uid == auth.uid"
+        }
+      }
+    },
+    "checkpoints": {
+      "$convoyId": {
+        ".read": "auth != null && root.child('convoys').child($convoyId).child('members').child(auth.uid).exists()",
+        "$checkpointId": {
+          ".write": "auth != null && root.child('convoys').child($convoyId).child('leaderId').val() == auth.uid"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+# Project-specific R8 / ProGuard rules (combined with AGP keep rules automatically).
+# See https://developer.android.com/build/shrink-code
+
+# Model classes are deserialized by Firebase Realtime Database via reflection.
+-keep class com.example.convoy.model.** { *; }
+-keepclassmembers class com.example.convoy.model.** {
+    <init>();
+    <fields>;
+}
+
+# Cookie / auth related classes from Firebase Auth are covered by their own consumer rules.
+# osmdroid uses reflection for some tile source configuration; keep its public API.
+-keep class org.osmdroid.** { *; }
+-dontwarn org.osmdroid.**
+
+# Facebook SDK ships consumer rules; silence optional Kotlin/Coroutines warnings.
+-dontwarn kotlinx.coroutines.**
