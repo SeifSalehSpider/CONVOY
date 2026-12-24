@@ -1,5 +1,9 @@
 package com.example.convoy.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -12,16 +16,20 @@ import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.convoy.repository.ProfileAvatarStore
 import com.example.convoy.repository.ProfileRules
 import com.example.convoy.viewmodel.AuthViewModel
 
@@ -43,10 +51,21 @@ fun ProfileScreen(
     val context = LocalContext.current
 
     // Re-seed fields whenever the account changes (e.g. after Facebook link/recovery).
-    var username by remember(user?.userId) { mutableStateOf(user?.username.orEmpty()) }
-    var vehicleInfo by remember(user?.userId) { mutableStateOf(user?.vehicleInfo.orEmpty()) }
+    var username by remember(user?.userId, user?.username) { mutableStateOf(user?.username.orEmpty()) }
+    var vehicleInfo by remember(user?.userId, user?.vehicleInfo) { mutableStateOf(user?.vehicleInfo.orEmpty()) }
     var showSignOutDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+
+    val avatarPath = user?.profileImage.orEmpty()
+    val avatarBitmap = remember(avatarPath) {
+        if (avatarPath.isBlank() || avatarPath.startsWith("http", ignoreCase = true)) null
+        else ProfileAvatarStore.loadBitmap(avatarPath)
+    }
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) viewModel.setProfileImage(context.applicationContext, uri)
+    }
 
     LaunchedEffect(Unit) { viewModel.clearMessage() }
 
@@ -81,44 +100,93 @@ fun ProfileScreen(
                 colors = CardDefaults.cardColors(containerColor = ProfileCard),
                 shape = RoundedCornerShape(16.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(20.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(60.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF0284C7)),
-                        contentAlignment = Alignment.Center
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF0284C7)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (avatarBitmap != null) {
+                                Image(
+                                    bitmap = avatarBitmap.asImageBitmap(),
+                                    contentDescription = "Profile photo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Text(
+                                    text = user?.username?.take(1)?.uppercase() ?: "D",
+                                    fontSize = 26.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column {
+                            Text(
+                                text = user?.username?.ifBlank { "Driver" } ?: "Driver",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp
+                            )
+                            Text(
+                                text = if (user?.isAnonymous == true) "Guest account" else "Linked account",
+                                color = if (user?.isAnonymous == true) Color(0xFFFBBF24) else Color(0xFF34D399),
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = "ID: ${user?.userId?.take(18) ?: "—"}",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        OutlinedButton(
+                            onClick = {
+                                photoPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            enabled = !isLoading,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                        ) {
+                            Icon(
+                                Icons.Default.PhotoCamera,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (avatarPath.isBlank()) "Add photo" else "Change photo", fontSize = 13.sp)
+                        }
+                        if (avatarPath.isNotBlank()) {
+                            TextButton(
+                                onClick = { viewModel.removeProfileImage(context.applicationContext) },
+                                enabled = !isLoading
+                            ) {
+                                Text("Remove photo", color = Color(0xFFEF4444), fontSize = 13.sp)
+                            }
+                        }
+                    }
+                    if (avatarPath.isNotBlank() && avatarBitmap == null) {
                         Text(
-                            text = user?.username?.take(1)?.uppercase() ?: "D",
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            "Your current photo comes from your linked account. Pick a photo to set a custom one.",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 4.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column {
-                        Text(
-                            text = user?.username?.ifBlank { "Driver" } ?: "Driver",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp
-                        )
-                        Text(
-                            text = if (user?.isAnonymous == true) "Guest account" else "Linked account",
-                            color = if (user?.isAnonymous == true) Color(0xFFFBBF24) else Color(0xFF34D399),
-                            fontSize = 13.sp
-                        )
-                        Text(
-                            text = "ID: ${user?.userId?.take(18) ?: "—"}",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 12.sp
-                        )
                 }
-            }
             }
 
             // --- Profile fields -------------------------------------------------
@@ -287,14 +355,14 @@ fun ProfileScreen(
             title = { Text("Delete account?", color = Color.White) },
             text = {
                 Text(
-                    "This permanently deletes your account, profile and session data. This cannot be undone.",
+                    "This permanently deletes your account, profile photo, the convoys you own or belong to (leadership is transferred first if you are a leader) and your messages, road reports and checkpoints. This cannot be undone.",
                     color = Color(0xFFCBD5E1)
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     showDeleteDialog = false
-                    viewModel.deleteAccount(onDeleted = onSignedOut)
+                    viewModel.deleteAccount(context.findActivity(), onDeleted = onSignedOut)
                 }) { Text("Delete", color = Color(0xFFEF4444)) }
             },
             dismissButton = {

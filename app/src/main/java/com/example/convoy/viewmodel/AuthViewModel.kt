@@ -1,6 +1,8 @@
 package com.example.convoy.viewmodel
 
 import android.app.Activity
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.convoy.FacebookAuthManager
@@ -75,6 +77,31 @@ class AuthViewModel : ViewModel() {
         return true
     }
 
+    /** Copies a device photo into the profile (and mirrors it to Firebase when configured). */
+    fun setProfileImage(context: Context, uri: Uri) {
+        if (_isLoading.value) return
+        viewModelScope.launch {
+            _isLoading.value = true
+            clearMessage()
+            val result = AuthRepository.updateAvatar(context.applicationContext, uri)
+            _isLoading.value = false
+            result.onSuccess { reportInfo("Profile photo updated") }
+                .onFailure { reportError(it.message ?: "Could not update photo") }
+        }
+    }
+
+    fun removeProfileImage(context: Context) {
+        if (_isLoading.value) return
+        viewModelScope.launch {
+            _isLoading.value = true
+            clearMessage()
+            val result = AuthRepository.removeAvatar(context.applicationContext)
+            _isLoading.value = false
+            result.onSuccess { reportInfo("Profile photo removed") }
+                .onFailure { reportError(it.message ?: "Could not remove photo") }
+        }
+    }
+
     // ------------------------------------------------------------------
     // Facebook (sign-in for recovery on a new device, or linking to a guest)
     // ------------------------------------------------------------------
@@ -135,12 +162,35 @@ class AuthViewModel : ViewModel() {
         onSignOut()
     }
 
-    fun deleteAccount(onDeleted: () -> Unit) {
+    fun deleteAccount(activity: Activity?, onDeleted: () -> Unit) {
         if (_isLoading.value) return
+        if (!FacebookAuthManager.isConfigured || AuthRepository.currentUser.value?.hasFacebookLinked != true) {
+            performDeleteAccount(null, onDeleted)
+            return
+        }
+        // Linked accounts: ask Facebook for a fresh login so Firebase accepts deleting the
+        // user (recent-login requirement). Cancelling aborts before any data is removed.
+        if (activity == null) {
+            reportError("Could not open Facebook login. Please try again.")
+            return
+        }
+        clearMessage()
+        _isLoading.value = true
+        FacebookAuthManager.login(activity) { result ->
+            result.onFailure { error ->
+                _isLoading.value = false
+                reportError(error.message ?: "Facebook login cancelled. Your account was not deleted.")
+            }.onSuccess { token ->
+                performDeleteAccount(token, onDeleted)
+            }
+        }
+    }
+
+    private fun performDeleteAccount(facebookAccessToken: String?, onDeleted: () -> Unit) {
         viewModelScope.launch {
             _isLoading.value = true
             clearMessage()
-            val result = AuthRepository.deleteAccount()
+            val result = AuthRepository.deleteAccount(facebookAccessToken)
             _isLoading.value = false
             result.onSuccess { onDeleted() }
                 .onFailure { reportError(it.message ?: "Could not delete account") }

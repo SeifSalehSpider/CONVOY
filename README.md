@@ -60,6 +60,9 @@ Without `app/google-services.json`:
   app restarts and updates.
 - Convoys, invite-code lookups and the active convoy are persisted on device
   (`convoy_local_db`), so "create convoy -> close app -> reopen" restores the same user + convoy.
+- The profile photo is copied/downscaled into app-private storage (`files/avatars`) and survives
+  restarts. Without Firebase it follows the device only; with Firebase it is mirrored to
+  `users/{uid}/avatarBase64` and follows the linked account to a new device.
 - Crashlytics, Facebook linking and cloud sync are automatically disabled.
 - Useful for UI work, unit tests and CI.
 
@@ -162,8 +165,47 @@ app/src/main/java/com/example/convoy/
   device and restored on launch (`AuthRepository.init` in `ConvoyApplication`).
 - Linking Facebook upgrades the anonymous account via `linkWithCredential` (UID unchanged).
 - Signing out clears the local session, Firebase auth, observed convoy and last location.
-- Deleting the account calls `FirebaseUser.delete()` (when configured) and removes all local profile
-  data before returning to the login screen.
+- Profile photo: "Add photo / Change photo" uses the Android system photo picker (no storage
+  permission needed). The image is downscaled to 256 px JPEG, saved locally and — in Firebase mode —
+  mirrored to `users/{uid}` so it is restored when the account signs in on another device.
+- Profile fields (username, vehicle, avatar) are mirrored to `users/{uid}` in Firebase mode.
+- Deleting the account (Firebase mode) first runs `AccountCleanup` against Realtime Database, then
+  deletes the Firebase Auth user:
+  - removes the user's messages, road reports, checkpoints and PTT status from every convoy listed
+    in the `userConvoys/{uid}` index (with the last active convoy on this device as fallback);
+  - transfers leadership to the next member if the user was a leader, or deletes the convoy, its
+    invite code and its data if they were the last member;
+  - removes `users/{uid}` (profile + avatar) and `userConvoys/{uid}`.
+  - If cleanup fails (network / rules), the account is **not** deleted and the UI shows the error.
+    For Facebook-linked accounts the app first refreshes the session with Facebook
+    (`reauthenticate`) so Firebase accepts `delete()`; cancelling that login aborts before any data
+    is removed. Then local profile, avatar, convoy storage and session are cleared.
+- Security rules (`database.rules.json`) cover `users`, `userConvoys`, convoy creation/deletion by
+  its leader, membership self-join/leave, messages, road reports, checkpoints and PTT. Invite expiry
+  and usage limits are still planned for the Convoy Core phase.
+
+### Acceptance test (accounts + local persistence)
+
+Local mode can be verified on any device without secrets:
+
+1. Fresh install / clear app data -> sign in as a guest (name + vehicle) -> Home shows the profile.
+2. Create a convoy with a name -> invite code is shown on Home.
+3. Force-stop the app and reopen -> same guest session, profile and active convoy are restored.
+4. Profile -> add a photo from the device picker -> avatar appears; force-stop/reopen -> still there.
+5. Sign out -> returns to Auth; reopening the app shows Auth (no stale session).
+6. Sign in again, create a convoy, Profile -> Delete Account & Data -> back to Auth; reopening shows
+   Auth and the previous convoy/local data are gone.
+
+Firebase mode (requires `app/google-services.json` + deployed rules):
+
+1. Create a convoy as a guest, edit profile + photo, copy the invite code.
+2. Profile -> Link Facebook -> account shows "Linked account" / "Facebook is linked".
+3. Force-stop and reopen -> same profile, photo and active convoy.
+4. Delete the account -> check in Firebase Console that `convoys` membership (or the convoy when
+   last member), `messages`, `roadReports`, `checkpoints`, `ptt`, `users/{uid}`, `userConvoys/{uid}`
+   and the Auth user are gone.
+5. With two devices (or after clearing app data): "Continue with Facebook" -> restores the same
+   UID, profile, photo and convoys.
 
 ## 8. Implementation notes
 
@@ -179,7 +221,8 @@ app/src/main/java/com/example/convoy/
 
 - Background location tracking is a foreground service only; battery/Doze optimisation and offline
   location queueing are not implemented yet.
-- Role management is currently Leader/Member; Co-Leader and server-side security-rule enforcement of
-  invite expiry, usage limits and permissions are planned for the Convoy Core phase.
+- Role management is currently Leader/Member; Co-Leader, invite expiry/usage limits and the
+  remaining server-side permission hardening are planned for the Convoy Core phase. Account deletion
+  cleans RTDB client-side because the project intentionally has no Cloud Functions yet.
 - Turn-by-turn voice navigation and Android Auto are not implemented.
 - Traffic / official road closures require a licensed provider (community reports are used instead).

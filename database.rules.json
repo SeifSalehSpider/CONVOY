@@ -8,9 +8,22 @@
         ".write": "auth != null"
       }
     },
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.uid == $uid"
+      }
+    },
+    "userConvoys": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.uid == $uid"
+      }
+    },
     "convoys": {
       "$convoyId": {
         ".read": "auth != null && data.child('members').child(auth.uid).exists()",
+        ".write": "auth != null && ((!data.exists() && newData.child('leaderId').val() == auth.uid && newData.child('members').child(auth.uid).exists()) || (data.exists() && data.child('leaderId').val() == auth.uid))",
         "name": {
           ".write": "auth != null && root.child('convoys').child($convoyId).child('leaderId').val() == auth.uid"
         },
@@ -36,6 +49,7 @@
     "roadReports": {
       "$convoyId": {
         ".read": "auth != null && root.child('convoys').child($convoyId).child('members').child(auth.uid).exists()",
+        ".write": "auth != null && root.child('convoys').child($convoyId).child('leaderId').val() == auth.uid",
         "$reportId": {
           ".write": "auth != null && root.child('convoys').child($convoyId).child('members').child(auth.uid).exists()"
         }
@@ -44,6 +58,7 @@
     "messages": {
       "$convoyId": {
         ".read": "auth != null && root.child('convoys').child($convoyId).child('members').child(auth.uid).exists()",
+        ".write": "auth != null && root.child('convoys').child($convoyId).child('leaderId').val() == auth.uid",
         "$messageId": {
           ".write": "auth != null && root.child('convoys').child($convoyId).child('members').child(auth.uid).exists()"
         }
@@ -51,6 +66,7 @@
     },
     "ptt": {
       "$convoyId": {
+        ".write": "auth != null && root.child('convoys').child($convoyId).child('leaderId').val() == auth.uid",
         "$uid": {
           ".read": "auth != null && root.child('convoys').child($convoyId).child('members').child(auth.uid).exists()",
           ".write": "auth != null && $uid == auth.uid"
@@ -60,8 +76,9 @@
     "checkpoints": {
       "$convoyId": {
         ".read": "auth != null && root.child('convoys').child($convoyId).child('members').child(auth.uid).exists()",
+        ".write": "auth != null && root.child('convoys').child($convoyId).child('leaderId').val() == auth.uid",
         "$checkpointId": {
-          ".write": "auth != null && root.child('convoys').child($convoyId).child('leaderId').val() == auth.uid"
+          ".write": "auth != null && (root.child('convoys').child($convoyId).child('leaderId').val() == auth.uid || (data.exists() && data.child('createdBy').val() == auth.uid && !newData.exists()))"
         }
       }
     }

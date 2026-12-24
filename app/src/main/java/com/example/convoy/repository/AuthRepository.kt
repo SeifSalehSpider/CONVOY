@@ -2,6 +2,7 @@ package com.example.convoy.repository
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.Uri
 import com.example.convoy.model.User
 import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.FirebaseAuth
@@ -10,10 +11,13 @@ import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.FacebookAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
+import com.google.firebase.database.FirebaseDatabase
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -42,8 +46,10 @@ object AuthRepository {
     private val _currentUser = MutableStateFlow<User?>(null)
     val currentUser: StateFlow<User?> = _currentUser.asStateFlow()
 
+    private var appContext: Context? = null
     private var prefs: SharedPreferences? = null
     private var firebaseAuth: FirebaseAuth? = null
+    private var firebaseDb: FirebaseDatabase? = null
     private var initialized = false
 
     /** True when Firebase is wired in (google-services.json present at build time). */
@@ -53,9 +59,15 @@ object AuthRepository {
     fun init(context: Context) {
         if (initialized) return
         initialized = true
+        appContext = context.applicationContext
         prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         firebaseAuth = try {
             FirebaseAuth.getInstance()
+        } catch (_: Exception) {
+            null
+        }
+        firebaseDb = try {
+            FirebaseDatabase.getInstance()
         } catch (_: Exception) {
             null
         }
@@ -82,6 +94,7 @@ object AuthRepository {
         }
         _currentUser.value = restored
         restored?.let { persist(it) }
+        if (restored != null && fbUser != null) hydrateFromCloudAsync(fbUser.uid)
     }
 
     private fun mergeFirebaseUser(fbUser: FirebaseUser, cached: User?): User {
@@ -91,8 +104,11 @@ object AuthRepository {
             username = (cached?.username?.takeIf { it.isNotBlank() }
                 ?: fbUser.displayName?.takeIf { it.isNotBlank() }
                 ?: "Driver_${fbUser.uid.take(4)}"),
-            profileImage = (fbUser.photoUrl?.toString()?.takeIf { it.isNotBlank() }
-                ?: cached?.profileImage ?: ""),
+            // A locally saved avatar (or the cloud copy pulled from RTDB) wins over the
+            // Facebook photo URL so a user-selected photo survives restarts.
+            profileImage = (cached?.profileImage?.takeIf { it.isNotBlank() }
+                ?: fbUser.photoUrl?.toString()?.takeIf { it.isNotBlank() }
+                ?: ""),
             vehicleInfo = cached?.vehicleInfo ?: "",
             createdAt = cached?.createdAt ?: System.currentTimeMillis(),
             isAnonymous = fbUser.isAnonymous,
@@ -139,6 +155,7 @@ object AuthRepository {
             }
         }
         setCurrentUser(user)
+        syncCloudProfile(user)
         ConvoyRepository.restoreForCurrentUser()
         return user
     }
@@ -155,8 +172,18 @@ object AuthRepository {
             val result = auth.signInWithCredential(credential).awaitAuth()
             val fbUser = result.user ?: throw IllegalStateException("Facebook sign-in returned no user")
             val cached = loadCachedProfile()?.takeIf { it.userId == fbUser.uid }
-            val user = mergeFirebaseUser(fbUser, cached).copy(
-                username = (fbUser.displayName?.takeIf { it.isNotBlank() } ?: cached?.username ?: "Driver_${fbUser.uid.take(4)}")
+            val cloud = fetchCloudProfile(fbUser.uid)
+            val cloudAvatar = cloud?.let { applyCloudAvatar(fbUser.uid, it.avatarBase64) }
+            val base = mergeFirebaseUser(fbUser, cached)
+            val user = base.copy(
+                username = cloud?.username?.takeIf { it.isNotBlank() }
+                    ?: fbUser.displayName?.takeIf { it.isNotBlank() }
+                    ?: cached?.username?.takeIf { it.isNotBlank() }
+                    ?: base.username,
+                vehicleInfo = cloud?.vehicleInfo?.takeIf { it.isNotBlank() }
+                    ?: cached?.vehicleInfo
+                    ?: "",
+                profileImage = cloudAvatar?.takeIf { it.isNotBlank() } ?: base.profileImage
             )
             setCurrentUser(user)
             ConvoyRepository.restoreForCurrentUser()
@@ -188,6 +215,7 @@ object AuthRepository {
                 createdAt = current?.createdAt ?: System.currentTimeMillis()
             )
             setCurrentUser(merged)
+            syncCloudProfile(merged)
             Result.success(merged)
         } catch (e: FirebaseAuthUserCollisionException) {
             Result.failure(
@@ -215,6 +243,7 @@ object AuthRepository {
         )
         if (updated != current) {
             setCurrentUser(updated)
+            syncCloudProfile(updated)
             try {
                 firebaseAuth?.currentUser?.updateProfile(
                     UserProfileChangeRequest.Builder().setDisplayName(name).build()
@@ -224,6 +253,42 @@ object AuthRepository {
             }
         }
         return null
+    }
+
+    // ---------------------------------------------------------------------
+    // Profile photo
+    // ---------------------------------------------------------------------
+
+    /**
+     * Copies + downscales a photo picked from the device gallery into app-private storage,
+     * stores it on the profile and (when Firebase is configured) mirrors it to
+     * `users/{uid}/avatarBase64` so it follows the account to a new device.
+     */
+    suspend fun updateAvatar(context: Context, uri: Uri): Result<User> {
+        val current = _currentUser.value
+            ?: return Result.failure(IllegalStateException("Not signed in"))
+        val path = withContext(Dispatchers.IO) {
+            ProfileAvatarStore.saveFromUri(context.applicationContext, current.userId, uri)
+        } ?: return Result.failure(
+            IllegalStateException("Could not read the selected image. Please pick a different photo.")
+        )
+        val updated = current.copy(profileImage = path)
+        setCurrentUser(updated)
+        syncCloudProfile(updated)
+        return Result.success(updated)
+    }
+
+    /** Removes the local avatar and the cloud copy. */
+    suspend fun removeAvatar(context: Context): Result<User> {
+        val current = _currentUser.value
+            ?: return Result.failure(IllegalStateException("Not signed in"))
+        val updated = current.copy(profileImage = "")
+        setCurrentUser(updated)
+        withContext(Dispatchers.IO) {
+            ProfileAvatarStore.deleteFor(context.applicationContext, current.userId)
+        }
+        syncCloudProfile(updated)
+        return Result.success(updated)
     }
 
     fun getCurrentUserId(): String = _currentUser.value?.userId ?: ""
@@ -252,29 +317,56 @@ object AuthRepository {
     }
 
     /**
-     * Deletes the account and local data. For Firebase accounts this calls
-     * FirebaseUser.delete(); if Firebase requires a recent login it fails gracefully so
-     * the UI can ask the user to sign in again.
+     * Deletes the account and local data.
+     *
+     * Firebase accounts: first removes the user's Realtime Database footprint (memberships,
+     * messages, reports, checkpoints, profile + avatar) and only then calls
+     * FirebaseUser.delete(); if cleanup or deletion fails the account is kept and the error
+     * is returned to the UI (e.g. Firebase requiring a recent login).
      */
-    suspend fun deleteAccount(): Result<Unit> {
+    suspend fun deleteAccount(facebookAccessToken: String? = null): Result<Unit> {
         val auth = firebaseAuth
         val fbUser = try {
             auth?.currentUser
         } catch (_: Exception) {
             null
         }
+        val userId = fbUser?.uid ?: _currentUser.value?.userId ?: ""
+
         if (fbUser != null) {
+            // Linked accounts: refresh the login with Facebook first so GMS treats the session
+            // as recent. Without this, cleanup could run before delete() fails with
+            // FirebaseAuthRecentLoginRequiredException.
+            val reauthToken = facebookAccessToken?.takeIf { it.isNotBlank() }
+            if (reauthToken != null) {
+                try {
+                    fbUser.reauthenticate(FacebookAuthProvider.getCredential(reauthToken)).awaitAuth()
+                } catch (e: Exception) {
+                    return Result.failure(
+                        IllegalStateException(e.message ?: "Could not verify your Facebook login. Please try again.", e)
+                    )
+                }
+            }
+            val db = firebaseDb
+            if (db != null && userId.isNotBlank()) {
+                val cleanup = AccountCleanup.deleteUserData(db, userId)
+                if (cleanup.isFailure) return cleanup
+            }
             try {
                 fbUser.delete().awaitAuth()
             } catch (e: FirebaseAuthRecentLoginRequiredException) {
-                return Result.failure(
-                    IllegalStateException(
-                        "For your security, please sign in again (or re-link Facebook) before deleting your account."
-                    )
-                )
+                val hint = if (fbUser.isAnonymous) {
+                    "Please sign out, sign in again (linking Facebook first if this keeps happening), then delete your account."
+                } else {
+                    "For your security, please sign out and sign in with Facebook again before deleting your account."
+                }
+                return Result.failure(IllegalStateException(hint))
             } catch (e: Exception) {
                 return Result.failure(IllegalStateException(e.message ?: "Could not delete account", e))
             }
+        }
+        appContext?.let { ctx ->
+            if (userId.isNotBlank()) withContext(Dispatchers.IO) { ProfileAvatarStore.deleteFor(ctx, userId) }
         }
         prefs?.edit()?.clear()?.apply()
         try {
@@ -291,6 +383,77 @@ object AuthRepository {
     // ---------------------------------------------------------------------
     // Internal helpers
     // ---------------------------------------------------------------------
+
+    private data class CloudProfile(
+        val username: String = "",
+        val vehicleInfo: String = "",
+        val avatarBase64: String = ""
+    )
+
+    private suspend fun fetchCloudProfile(userId: String): CloudProfile? {
+        val db = firebaseDb ?: return null
+        return try {
+            val snap = db.reference.child("users").child(userId).get().awaitAuth()
+            CloudProfile(
+                username = (snap.child("username").value as? String).orEmpty(),
+                vehicleInfo = (snap.child("vehicleInfo").value as? String).orEmpty(),
+                avatarBase64 = (snap.child("avatarBase64").value as? String).orEmpty()
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun applyCloudAvatar(userId: String, avatarBase64: String): String? {
+        val ctx = appContext ?: return null
+        if (userId.isBlank() || avatarBase64.isBlank()) return null
+        return ProfileAvatarStore.saveBase64(ctx, userId, avatarBase64)
+    }
+
+    /**
+     * Mirrors the profile to `users/{uid}` (non-blocking; no-op in local mode) so the
+     * username, vehicle and avatar follow a Facebook-linked account to a new device.
+     */
+    private fun syncCloudProfile(user: User) {
+        val db = firebaseDb ?: return
+        val fbUid = firebaseAuth?.currentUser?.uid ?: return
+        if (fbUid != user.userId || user.userId.isBlank()) return
+        try {
+            val updates = mutableMapOf<String, Any?>(
+                "username" to user.username,
+                "vehicleInfo" to user.vehicleInfo,
+                "avatarBase64" to ProfileAvatarStore.encodeBase64(user.profileImage)
+            )
+            db.reference.child("users").child(user.userId).updateChildren(updates)
+        } catch (_: Exception) {
+            // Offline: local profile stays the source of truth and is retried on next edit.
+        }
+    }
+
+    /** Fills missing profile fields (and the avatar on a new device) from RTDB after sign-in. */
+    private fun hydrateFromCloudAsync(userId: String) {
+        val db = firebaseDb ?: return
+        try {
+            db.reference.child("users").child(userId).get().addOnSuccessListener { snap ->
+                val current = _currentUser.value ?: return@addOnSuccessListener
+                if (current.userId != userId) return@addOnSuccessListener
+                val cloudName = (snap.child("username").value as? String).orEmpty()
+                val cloudVehicle = (snap.child("vehicleInfo").value as? String).orEmpty()
+                val cloudAvatar = (snap.child("avatarBase64").value as? String).orEmpty()
+                var avatarPath = current.profileImage
+                if (avatarPath.isBlank() && cloudAvatar.isNotBlank()) {
+                    avatarPath = applyCloudAvatar(userId, cloudAvatar) ?: ""
+                }
+                val updated = current.copy(
+                    username = current.username.ifBlank { cloudName },
+                    vehicleInfo = current.vehicleInfo.ifBlank { cloudVehicle },
+                    profileImage = avatarPath
+                )
+                if (updated != current) setCurrentUser(updated)
+            }
+        } catch (_: Exception) {
+        }
+    }
 
     private fun setCurrentUser(user: User) {
         persist(user)

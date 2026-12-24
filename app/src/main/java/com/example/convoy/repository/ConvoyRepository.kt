@@ -113,6 +113,10 @@ object ConvoyRepository {
             db.reference.child("convoys").child(convoyId).setValue(convoy).awaitDatabase()
             db.reference.child("codes").child(code).setValue(convoyId).awaitDatabase()
             setMemberPresence(db, convoyId, leaderUser.userId)
+            // Reverse index used by AccountCleanup on deletion / recovery.
+            runCatching {
+                db.reference.child("userConvoys").child(leaderUser.userId).child(convoyId).setValue(true).awaitDatabase()
+            }
             _activeConvoy.value = convoy
             LocalDatabase.setActiveConvoy(convoyId, leaderUser.userId)
             observeConvoy(convoyId)
@@ -148,10 +152,7 @@ object ConvoyRepository {
                 val convoyId = codeSnapshot.getValue(String::class.java)
                     ?: return Result.failure(IllegalArgumentException("Convoy code not found"))
 
-                val convoySnapshot = db.reference.child("convoys").child(convoyId).get().awaitDatabase()
-                val convoy = convoySnapshot.getValue(Convoy::class.java)
-                    ?: return Result.failure(IllegalArgumentException("Convoy is no longer available"))
-
+                val convoyRef = db.reference.child("convoys").child(convoyId)
                 val newMember = ConvoyMember(
                     userId = user.userId,
                     username = user.username,
@@ -160,16 +161,32 @@ object ConvoyRepository {
                     joinedAt = System.currentTimeMillis(),
                     isOnline = true
                 )
-                db.reference.child("convoys").child(convoyId).child("members")
-                    .child(user.userId).setValue(newMember).awaitDatabase()
-                setMemberPresence(db, convoyId, user.userId)
-                LocalDatabase.setActiveConvoy(convoyId, user.userId)
-                observeConvoy(convoyId)
-                val joinedConvoy = convoy.copy(
-                    members = convoy.members + (user.userId to newMember)
-                )
-                _activeConvoy.value = joinedConvoy
-                Result.success(joinedConvoy)
+                // With the deployed security rules a non-member cannot read the convoy node,
+                // so add our own membership first, then read the convoy to verify the code and
+                // roll back if it is stale.
+                val memberRef = convoyRef.child("members").child(user.userId)
+                try {
+                    memberRef.setValue(newMember).awaitDatabase()
+                    val convoy = convoyRef.get().awaitDatabase().getValue(Convoy::class.java)
+                    if (convoy == null || !convoy.invitationCode.equals(uppercaseCode, ignoreCase = true)) {
+                        runCatching { memberRef.removeValue().awaitDatabase() }
+                        return Result.failure(IllegalArgumentException("Convoy is no longer available"))
+                    }
+                    setMemberPresence(db, convoyId, user.userId)
+                    runCatching {
+                        db.reference.child("userConvoys").child(user.userId).child(convoyId).setValue(true).awaitDatabase()
+                    }
+                    LocalDatabase.setActiveConvoy(convoyId, user.userId)
+                    observeConvoy(convoyId)
+                    val joinedConvoy = convoy.copy(
+                        members = convoy.members + (user.userId to newMember)
+                    )
+                    _activeConvoy.value = joinedConvoy
+                    Result.success(joinedConvoy)
+                } catch (e: Exception) {
+                    runCatching { memberRef.removeValue() }
+                    Result.failure(IllegalArgumentException("Convoy is no longer available", e))
+                }
             } catch (e: Exception) {
                 Result.failure(e)
             }
@@ -279,8 +296,17 @@ object ConvoyRepository {
         if (updatedMembers.isEmpty()) {
             _activeConvoy.value = null
             LocalDatabase.deleteConvoy(current)
-            firebaseDb?.reference?.child("convoys")?.child(convoyId)?.removeValue()
-            firebaseDb?.reference?.child("codes")?.child(current.invitationCode)?.removeValue()
+            firebaseDb?.reference?.let { root ->
+                // Remove convoy-scoped data before the convoy node itself so the leader's
+                // permission check (leaderId == auth.uid) still passes.
+                root.child("messages").child(convoyId).removeValue()
+                root.child("roadReports").child(convoyId).removeValue()
+                root.child("ptt").child(convoyId).removeValue()
+                root.child("checkpoints").child(convoyId).removeValue()
+                root.child("convoys").child(convoyId).removeValue()
+                root.child("codes").child(current.invitationCode).removeValue()
+                root.child("userConvoys").child(userId).child(convoyId).removeValue()
+            }
             stopObserving()
         } else {
             val newLeader = if (current.leaderId == userId) updatedMembers.keys.first() else current.leaderId
@@ -291,10 +317,20 @@ object ConvoyRepository {
             _activeConvoy.value = updated
             LocalDatabase.saveConvoy(updated)
             if (LocalDatabase.getActiveConvoyId(userId) == convoyId) LocalDatabase.clearActiveConvoy()
-            firebaseDb?.reference?.child("convoys")?.child(convoyId)?.child("members")?.child(userId)?.removeValue()
-            firebaseDb?.reference?.child("convoys")?.child(convoyId)?.child("leaderId")?.setValue(newLeader)
-            finalMembers.forEach { (id, member) ->
-                firebaseDb?.reference?.child("convoys")?.child(convoyId)?.child("members")?.child(id)?.setValue(member)
+            firebaseDb?.let { db ->
+                val convoyRef = db.reference.child("convoys").child(convoyId)
+                // Write the promoted/updated members and the new leaderId BEFORE removing our
+                // own membership: the security rules only allow a leader to edit other members.
+                val updates = mutableMapOf<String, Any?>()
+                finalMembers.forEach { (id, member) ->
+                    if (id != userId) updates["members/$id"] = member
+                }
+                if (newLeader != current.leaderId) updates["leaderId"] = newLeader
+                if (updates.isNotEmpty()) {
+                    runCatching { convoyRef.updateChildren(updates) }
+                }
+                runCatching { convoyRef.child("members").child(userId).removeValue() }
+                runCatching { db.reference.child("userConvoys").child(userId).child(convoyId).removeValue() }
             }
             stopObserving()
         }
