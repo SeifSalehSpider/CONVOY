@@ -1,138 +1,155 @@
 # CONVOY — Privacy Policy
 
-**Effective date:** 24 December 2026
-**App:** CONVOY (Android application, package `com.example.convoy`)
+**Effective date:** 24 December 2026 · **Last updated:** 24 December 2026
+**App:** CONVOY for Android (`com.example.convoy`)
+**Contact:** support@convoy.app
 
-CONVOY is a convoy coordination app. It helps a group of drivers stay together: members create
-or join a convoy with a 6-character invite code, see each other on a map, share a destination,
-chat, send road reports and checkpoints, and receive separation and voice (PTT) updates.
+> A publish-ready web version of this policy is in [`docs/privacy-policy.html`](docs/privacy-policy.html)
+> (with data-deletion instructions in [`docs/data-deletion.html`](docs/data-deletion.html)).
 
-This policy explains what data CONVOY processes, why, where it is stored, and the choices you
-have. **In local mode (when the app is built/run without a Firebase project) no data leaves your
-device.** In cloud mode the app uses Google Firebase and optionally Facebook Login as described
-below.
+**The short version.** CONVOY helps a group of drivers stay together in a convoy. We use your
+location to show you and your convoy members where everyone is, and Firebase / Facebook Login only
+if you use cloud sync or sign in with Facebook. We do not sell your data, we do not show ads, and we
+do not post to Facebook on your behalf. You can delete your account and data in the app at any time
+(Profile → Delete Account & Data), or by emailing support@convoy.app.
 
 ---
 
 ## 1. Data we collect
 
 ### 1.1 Account and profile data
-- **Sign-in identifier.** In cloud mode, an anonymous Firebase Authentication user ID is created
-  for a guest session. If you choose to link or sign in with Facebook, we receive your Facebook
-  user ID, name, email address (if shared by Facebook) and profile picture URL from Facebook, and
-  Firebase links them to the same account ID.
-- **Profile details you enter:** driver name/handle, vehicle description (e.g. "Red SUV"), and an
-  optional profile photo that you pick from your device's photo picker. Photos are downscaled to a
-  small 256 px JPEG before storage.
+- **Guest / local session.** Continuing as a guest creates a random user ID and stores your driver
+  name, vehicle description and session on your device. If cloud sync is configured, the app creates
+  an anonymous Firebase Authentication user.
+- **Facebook Login.** If you choose *Continue with Facebook* or *Link Facebook*, we receive basic
+  information from Facebook: your Facebook user ID, name, email address (if you shared it with the
+  app) and profile picture URL. We never receive your Facebook password and we never post content to
+  Facebook on your behalf.
+- **Optional profile details** you enter: driver name / handle, vehicle description (for example
+  "Red SUV") and a profile photo you pick with Android's system photo picker. Photos are downscaled
+  to a small JPEG (about 256 px) before storage.
 
 ### 1.2 Location data
-- **Precise location** (GPS/network), only when you grant location permission and while location
-  tracking is active for a convoy. Location is used to show your position on the convoy map, to
-  share it with members of your active convoy, to compute separation warnings, distances and
-  routing, and to show nearby points of interest you request.
-- In cloud mode, your current position (latitude, longitude, heading, speed, accuracy and the
-  time it was updated) is written to your membership record of the active convoy in Firebase
-  Realtime Database, where the convoy's members can read it. Location updates are removed when you
-  leave the convoy or disconnect; if the app is killed, Firebase `onDisconnect` removes the shared
-  location. Location history is **not** kept by CONVOY.
-- Requesting nearby gas stations sends the map coordinates you are viewing to the Overpass API.
-  Requesting a route sends your origin/destination coordinates to the OSRM public routing server.
+- **Precise location** (GPS and network) is used only when you grant location permission and location
+  tracking is active for a convoy. It powers the live convoy map, separation/distance warnings,
+  routing and nearby place searches you request. Tracking can run in a foreground service with an
+  ongoing notification while a convoy is active, and may continue briefly while the app is in the
+  background or the screen is off if you grant background location permission.
+- **Shared with your convoy.** While you are a member of a convoy, your latest position (latitude,
+  longitude, heading, speed, accuracy, update time) and online status are stored with the convoy in
+  Firebase Realtime Database and visible to the other members of that convoy. The shared position is
+  overwritten on each update and is removed when you leave the convoy, when the convoy is disbanded,
+  or automatically when your app disconnects.
+- **No location history.** CONVOY does not keep a history of your past positions. Map tiles
+  (Esri/OpenStreetMap via osmdroid) receive technical request data (IP address, CONVOY User-Agent),
+  not your identity. Route requests send origin/destination coordinates to the OSRM routing service,
+  and nearby gas-station searches send the map area to the Overpass API.
 
 ### 1.3 Convoy content
-- Convoys you create or join (name, invite code, members, roles, destination, timestamps).
-- Messages, road reports (type, description, coordinates, timestamps), checkpoints, and PTT
-  presence/status created in a convoy.
-- Other members of the same convoy can see your name, vehicle info, membership role, online
-  status and shared location while you are a member.
+- Convoys you create or join: convoy name, invite code, members and roles, shared destination,
+  timestamps and online status.
+- Content you send in a convoy: text messages, road reports (type, description, coordinates),
+  checkpoints, and push-to-talk / voice status and audio transmitted through live voice features.
+  Voice audio is processed only while you actively use a voice feature.
+- Other members of the same convoy can see your profile name, vehicle, role, online status, shared
+  location and the content you send to that convoy.
 
-### 1.4 Device, audio and diagnostics
-- **Microphone** is used only when you actively use a voice/PTT feature; audio permission is
-  requested in-app. CONVOY does not record audio in the background.
-- **Notifications and foreground service** while location tracking is active, so Android can show
-  the required ongoing tracking notification and keep the service alive.
-- **Crash and diagnostic data** in Release builds when Firebase Crashlytics is configured (e.g.
-  crash stack traces, device model, OS version, app version, diagnostic identifiers). Debug builds
-  do not send crash reports. We do not use advertising identifiers or third-party ad networks.
-- **Local session storage** on your device: your profile and sign-in state (SharedPreferences
-  `convoy_auth`), convoy/invite-code/active-convoy data (SharedPreferences `convoy_local_db`, used
-  in local mode and as a cache), and your avatar image in app-private storage.
+### 1.4 Device, audio and diagnostic data
+- **Microphone** is used only when you actively use push-to-talk / voice features and have granted
+  microphone permission. CONVOY does not record audio in the background.
+- **Notifications** are used for the required ongoing location-tracking notification and convoy alerts
+  (if enabled).
+- **Crash and diagnostic data:** Release builds configured with Firebase may use Firebase Crashlytics
+  to collect crash stack traces, device model, OS version, app version and diagnostic identifiers.
+  Debug builds do not send crash reports. We do not use advertising identifiers or third-party ad
+  networks.
+- **On-device storage:** profile and session preferences, local convoy cache (including invite codes
+  you create/join), and your profile photo are stored in the app's private storage. Android cloud
+  backup is disabled for the app so your session is not included in device backups.
 
 ## 2. How we use data
 
 | Purpose | Data used |
 | --- | --- |
-| Run your account, guest sessions, account recovery and Facebook linking | Account ID, Facebook login data, profile fields, avatar |
-| Create/join convoys and show member lists, destinations and invite codes | Convoy content, profile data |
-| Live map, separation warnings, routing and nearby stations | Location, map coordinates |
-| Convoy chat, road reports, checkpoints and voice (PTT) | Convoy content, microphone audio when used |
-| Keep the app reliable and fix crashes | Crash/diagnostic data (Release, Firebase configured) |
-| Account deletion and data cleanup | Account ID, membership index |
+| Create/manage guest accounts, recovery, Facebook linking and cloud sync | User ID, Facebook login data (name, email, picture, Facebook user ID), profile fields, avatar |
+| Create, join and run convoys; show members, invite codes and destinations | Convoy content, profile data |
+| Live positions, separation warnings, route guidance and nearby gas stations | Location, map coordinates |
+| Convoy chat, road reports, checkpoints and voice / PTT | Convoy content, microphone audio while in use |
+| Reliability, security and crash fixes | Crash/diagnostic data, technical logs |
+| Answer deletion and privacy requests | Account ID, membership index, convoy content |
 
-We do **not** sell personal data, show ads, or use your data for advertising.
+Where applicable law (such as the GDPR) requires a legal basis, we process data to provide the
+convoy features you request, based on your consent for location, microphone and notifications (which
+you can withdraw in Android Settings), and for our legitimate interest in keeping the app secure and
+working. We do not use your data for automated decision-making or profiling, and we do not sell it.
 
-## 3. Service providers and sharing
+## 3. When we share data
 
-CONVOY relies on the following providers only to operate the features above:
+- **Other members of your convoy** — as described above.
+- **Google Firebase** (Authentication, Realtime Database, Crashlytics) — cloud infrastructure
+  provider acting on our behalf.
+- **Meta / Facebook** — only if you choose Facebook Login or link Facebook, to authenticate you and
+  (when you use Facebook sign-in) recover your account on a new device.
+- **Map, routing and place services** — Esri / OpenStreetMap tile servers, OSRM routing and Overpass
+  API receive the technical request data needed to return map tiles, routes or nearby gas stations
+  (IP address, User-Agent, requested coordinates).
+- **Legal and safety** — we may disclose data if required by law or necessary to protect safety and
+  rights.
 
-- **Google Firebase** (Authentication, Realtime Database, Crashlytics) — stores account IDs,
-  profile, convoy content, shared locations and crash reports. Google processes this data under
-  its own terms and privacy policy.
-- **Facebook Login (Meta)** — only if you choose "Continue with Facebook" or "Link Facebook". We
-  receive the sign-in result/token and basic profile data from Facebook; no data is posted to
-  Facebook.
-- **OpenStreetMap / Esri map tiles (osmdroid)** — requests for map tiles include your network
-  (IP) address and a CONVOY User-Agent; we do not send your identity or precise location in tile
-  requests.
-- **OSRM routing and Overpass API** — receive only the coordinates required for a route or nearby
-  station query.
-- **Other convoy members** — by design, members of your convoy can see your shared location and
-  the convoy content you create while you are a member.
-
-We may also disclose data if required by law or to protect the safety and rights of users.
+We do not share personal data with advertisers or data brokers.
 
 ## 4. Storage, security and retention
 
-- Data in cloud mode is stored in Google Firebase (Realtime Database and Authentication). Data
-  in local mode is stored only on your device.
-- Communication with Firebase, Facebook and the map/routing/POI services uses HTTPS/TLS where
-  supported. Device backups are disabled for CONVOY (`allowBackup=false`) so your sign-in session
-  is not included in Android cloud backups.
-- Firebase Realtime Database is protected by server-side security rules that restrict convoy data
-  to convoy members and restrict each user's profile and membership index to that user.
+- Cloud data is stored in Google Firebase and protected in transit with HTTPS/TLS where supported.
+  Device backups are disabled (`allowBackup="false"`).
+- Firebase Realtime Database security rules restrict convoy data to members of that convoy and
+  restrict your profile and personal membership index to your own account.
 - Location records are overwritten with the latest position and removed on leave/disconnect.
-  Messages, reports and checkpoints remain in the convoy until the convoy is disbanded or you
-  delete them/your account. Crash reports are retained according to Firebase Crashlytics
-  retention settings.
+  Messages, road reports and checkpoints stay in a convoy until removed or the convoy is disbanded.
+  Crash reports follow Firebase Crashlytics retention settings.
+- In local mode (no cloud configured) all data stays on your device and is removed by uninstalling
+  the app or clearing its storage.
+- No method of transmission or storage is completely secure; we work to protect your data but cannot
+  guarantee absolute security.
 
-## 5. Deleting your data and choices
+## 5. Your choices and deleting your data
 
 - **Permissions:** you can deny or revoke location, microphone and notification permissions in
-  Android Settings; features that need them will be limited, but the rest of the app still works.
-- **Sign out:** clears your local session and signs out of Firebase Auth on the device.
-- **Delete Account & Data** (Profile screen): permanently deletes your account. In cloud mode the
-  app first removes your data footprint from the Realtime Database — your messages, road reports,
-  checkpoints and PTT status in each convoy, your membership (leadership is transferred to another
-  member if you are a leader; a convoy is deleted with its invite code and data if you are the
-  last member), your `users/{uid}` profile and avatar, and your membership index — and then
-  deletes the Firebase Auth user. Local session, avatar and convoy storage are wiped. For
-  Facebook-linked accounts the app asks you to confirm with Facebook first (required by Firebase
-  for account deletion); cancelling leaves your account and data untouched.
-- **Uninstall / clear app data:** removes all local data (and, in local mode, is the only copy of
-  your data).
+  Android Settings at any time; some features will be limited without them.
+- **Sign out:** clears your session on the device and signs out of Firebase Auth.
+- **Delete Account & Data (in the app):** open Profile → Delete Account & Data. In cloud mode, the
+  app first deletes your Realtime Database data — your messages, road reports, checkpoints and
+  push-to-talk status in each convoy, your membership (if you are the leader, leadership is
+  transferred to another member; if you are the last member, the convoy, its invite code and its data
+  are deleted), your `users/{uid}` profile and photo, and your membership index — and then deletes
+  your Firebase Authentication user. Local session, photo and convoy storage are wiped. For
+  Facebook-linked accounts, Firebase requires a recent login, so the app asks you to confirm with
+  Facebook first; cancelling leaves your account and data untouched.
+- **By email:** write to support@convoy.app from the email associated with your account (or tell us
+  your Facebook name and app user ID). We will delete your account and data within 30 days and may
+  ask for reasonable verification.
+- **Facebook data deletion:** step-by-step instructions are on the
+  [`docs/data-deletion.html`](docs/data-deletion.html) page (use its public URL for Facebook's "User
+  Data Deletion" setting). You can also remove CONVOY from Facebook → Settings & Privacy → Settings →
+  Apps and Websites at any time.
+- **Other rights:** depending on your location (for example EEA/UK/California), you may have the right
+  to access, correct, export, delete, restrict or object to processing of your personal data, and to
+  complain to your local data protection authority. Contact us to exercise these rights.
 
 ## 6. Children
 
-CONVOY is not directed to children under 13 (or the minimum age required in your country). We do
-not knowingly collect personal data from children. If you believe a child has used CONVOY, contact
+CONVOY is not directed to children under 13 (or the minimum age required in your country), and we do
+not knowingly collect personal data from children. If you believe a child has used the app, contact
 us and we will delete the account and its data.
 
 ## 7. International transfers and changes
 
-Firebase and the other providers may process data in countries other than yours; they use
-appropriate safeguards under their terms. We may update this policy as features change; the
-"Effective date" above will be updated and material changes will be noted in the app's release
-notes or repository.
+Firebase, Meta and the other providers named above may process data in countries other than yours
+under their own safeguards and terms. If we add features that change how data is handled, we will
+update this policy and the effective date above; material changes will be reflected in the app or
+its release notes. Where required, we will ask for your consent before applying a material change to
+data already collected.
 
 ## 8. Contact
 
-For privacy questions or data requests, contact the CONVOY team at **support@convoy.app**.
+CONVOY app team — **support@convoy.app**

@@ -212,8 +212,13 @@ Firebase mode (requires `app/google-services.json` + deployed rules):
 - **App icon:** custom CONVOY emblem (neon "C" ring with three convoy chevrons) in
   `res/drawable/ic_launcher_{background,foreground,monochrome}.xml` with adaptive icon XML in
   `res/mipmap-anydpi/` and legacy PNGs in `res/mipmap-*dpi/`.
-- **Privacy:** see [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) for what data the app processes, the
-  Firebase/Facebook/map providers involved, and how account deletion works.
+- **Privacy & Facebook requirements:** final policy in [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) and
+  ready-to-publish web pages in [`docs/privacy-policy.html`](docs/privacy-policy.html) and
+  [`docs/data-deletion.html`](docs/data-deletion.html). To publish them with GitHub Pages: push the
+  repo to GitHub, open **Settings → Pages**, choose **Deploy from a branch → main → `/docs`**, then
+  use these URLs in Facebook App Dashboard → App Settings → Basic:
+  - Privacy Policy URL: `https://<github-user>.github.io/<repo>/privacy-policy.html`
+  - User Data Deletion → Instructions URL: `https://<github-user>.github.io/<repo>/data-deletion.html`
 
 - **Maps:** osmdroid 6.1.20 with Esri Dark Gray Canvas tiles + labels, neon route polyline and custom
   speed/leader markers (`ui/screens/MapStyle.kt`). Do **not** use `TileSourceFactory.MAPNIK`

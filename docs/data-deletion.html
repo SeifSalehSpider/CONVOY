@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CONVOY — User Data Deletion</title>
+  <meta name="description" content="How to delete your CONVOY account and the data associated with Facebook Login or your guest account." />
+  <style>
+    :root {
+      --bg: #0b1220; --panel: #111c33; --panel-2: #0f172a; --text: #e2e8f0;
+      --muted: #94a3b8; --accent: #38bdf8; --border: #1e293b; --danger: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: radial-gradient(1200px 600px at 50% -100px, #17325a 0%, var(--bg) 60%);
+      color: var(--text); line-height: 1.65; font-size: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    .wrap { max-width: 900px; margin: 0 auto; padding: 40px 20px 80px; }
+    .brand { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+    .logo {
+      width: 48px; height: 48px; border-radius: 13px; flex: none;
+      background: radial-gradient(circle at 50% 40%, #1e3e63 0%, #0b1220 100%);
+      display: grid; place-items: center; box-shadow: 0 0 0 1px var(--border), 0 8px 24px rgba(0,0,0,.35);
+    }
+    .brand-name { font-size: 22px; font-weight: 800; letter-spacing: 1.5px; }
+    .meta { color: var(--muted); font-size: 14px; }
+    h1 { font-size: 32px; line-height: 1.2; margin: 0 0 8px; }
+    h2 { font-size: 21px; margin: 32px 0 10px; border-top: 1px solid var(--border); padding-top: 10px; }
+    h2 .num { color: var(--accent); margin-right: 8px; }
+    a { color: var(--accent); }
+    .card {
+      background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);
+      border: 1px solid var(--border); border-radius: 16px; padding: 22px 24px; margin: 18px 0;
+    }
+    ol, ul { margin: 8px 0 8px 22px; padding: 0; }
+    li { margin: 8px 0; }
+    code { background: #0b1220; padding: 1px 6px; border-radius: 6px; color: #bae6fd; font-size: .92em; }
+    .warn { border-color: rgba(248,113,113,.4); }
+    .warn strong { color: var(--danger); }
+    footer { margin-top: 40px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--border); padding-top: 18px; }
+    @media print { body { background: #fff; color: #000; } .card { background: #fff; border-color: #ccc; } a { color: #000; } }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">
+      <svg width="34" height="34" viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="cg" x1="0" y1="108" x2="108" y2="0" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#38bdf8"/>
+          </linearGradient>
+        </defs>
+        <path d="M74.7,36.6 A27,27 0 1 0 74.7,71.4" fill="none" stroke="url(#cg)" stroke-width="8" stroke-linecap="round"/>
+        <path d="M44,46 L51,54 L44,62" fill="none" stroke="#2dd4bf" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M54,46 L61,54 L54,62" fill="none" stroke="#38bdf8" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M64,46 L71,54 L64,62" fill="none" stroke="#fbbf24" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <div>
+      <div class="brand-name">CONVOY</div>
+      <div class="meta">Android app · <code>com.example.convoy</code></div>
+    </div>
+  </div>
+
+  <h1>User Data Deletion</h1>
+  <div class="meta">For users who signed in or linked their account with Facebook · Last updated: 24 December 2026</div>
+
+  <div class="card">
+    <p><strong>In short:</strong> delete your account inside the CONVOY app
+      (Profile → Delete Account &amp; Data), or email
+      <a href="mailto:support@convoy.app?subject=CONVOY%20Data%20Deletion%20Request">support@convoy.app</a>
+      and we will delete your account and data within 30 days.</p>
+  </div>
+
+  <h2><span class="num">1.</span>Option A — Delete inside the CONVOY app (fastest)</h2>
+  <ol>
+    <li>Open the CONVOY Android app and sign in to the account you want to delete.</li>
+    <li>Open the navigation menu → <strong>My Profile</strong>.</li>
+    <li>Tap <strong>Delete Account &amp; Data</strong> and confirm.</li>
+    <li>If your account is linked to Facebook, Facebook will ask you to continue so Firebase can
+      verify your recent login. If you cancel, nothing is deleted.</li>
+    <li>Once confirmed, the app deletes your data and returns you to the welcome screen.</li>
+  </ol>
+  <p>This works for guest accounts too.</p>
+
+  <h2><span class="num">2.</span>Option B — Request deletion by email</h2>
+  <p>If you cannot access the app, email
+    <a href="mailto:support@convoy.app?subject=CONVOY%20Data%20Deletion%20Request">support@convoy.app</a>
+    with the subject "CONVOY Data Deletion Request" and include the Facebook name / email or app
+    user ID you used. We may ask for reasonable verification and will complete deletion within 30
+    days. You will receive a confirmation by email.</p>
+
+  <h2><span class="num">3.</span>What is deleted</h2>
+  <ul>
+    <li><strong>Facebook Login connection:</strong> the link between your Facebook account and
+      CONVOY, and the Firebase Authentication account created from it. We never receive your
+      Facebook password.</li>
+    <li><strong>Profile:</strong> driver name, vehicle description and profile photo (including the
+      cloud copy in <code>users/{uid}</code> and the local photo on your device).</li>
+    <li><strong>Convoy data:</strong> your membership in every convoy and your membership index
+      (<code>userConvoys/{uid}</code>); your chat messages, road reports, checkpoints and push-to-talk
+      status in each convoy. If you are a convoy leader, leadership is transferred to another member
+      first. If you are the last member of a convoy, the convoy, its invite code and its convoy data
+      are deleted.</li>
+    <li><strong>Location:</strong> your shared live location is removed when you leave or delete
+      your account; CONVOY does not keep a location history.</li>
+    <li><strong>On-device data:</strong> session, profile, cached convoys and photo stored locally by
+      the app are wiped.</li>
+  </ul>
+
+  <div class="card warn">
+    <p><strong>Please note:</strong> other members of a convoy may have seen your shared location or
+      messages while you were in the convoy before deletion. Deleting your CONVOY account does not
+      delete your Facebook account itself.</p>
+  </div>
+
+  <h2><span class="num">4.</span>What is not deleted immediately</h2>
+  <ul>
+    <li>Crash and diagnostic logs kept by Firebase Crashlytics are retained only for the provider's
+      normal retention period and are not linked to your active account after deletion.</li>
+    <li>We may retain limited records where required by law or to resolve disputes/fraud, only for as
+      long as required.</li>
+    <li>To remove CONVOY's Facebook connection from Facebook's side as well, go to Facebook →
+      Settings &amp; Privacy → Settings → Apps and Websites, select CONVOY and remove it.</li>
+  </ul>
+
+  <h2><span class="num">5.</span>Contact</h2>
+  <p>CONVOY app team · <a href="mailto:support@convoy.app">support@convoy.app</a><br/>
+    See also: <a href="privacy-policy.html">CONVOY Privacy Policy</a></p>
+
+  <footer>This page applies to CONVOY for Android (<code>com.example.convoy</code>).</footer>
+</div>
+</body>
+</html>
