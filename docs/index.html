@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CONVOY — Legal &amp; Support</title>
+  <meta name="description" content="CONVOY Android app: privacy policy, account and data deletion, and support contact." />
+  <style>
+    :root { --bg:#0b1220; --panel:#111c33; --panel-2:#0f172a; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --border:#1e293b; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      line-height: 1.65; font-size: 16px;
+      background: radial-gradient(1200px 600px at 50% -100px, #17325a 0%, var(--bg) 60%);
+    }
+    .wrap { max-width: 900px; margin: 0 auto; padding: 48px 20px 80px; }
+    .brand { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+    .logo {
+      width: 48px; height: 48px; border-radius: 13px; flex: none; display: grid; place-items: center;
+      background: radial-gradient(circle at 50% 40%, #1e3e63 0%, #0b1220 100%);
+      box-shadow: 0 0 0 1px var(--border), 0 8px 24px rgba(0,0,0,.35);
+    }
+    .brand-name { font-size: 22px; font-weight: 800; letter-spacing: 1.5px; }
+    h1 { font-size: 32px; line-height: 1.2; margin: 0 0 8px; }
+    .meta { color: var(--muted); font-size: 14px; margin-bottom: 26px; }
+    .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+    a.card {
+      display: block; text-decoration: none; color: var(--text);
+      background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);
+      border: 1px solid var(--border); border-radius: 16px; padding: 20px 22px;
+      transition: border-color .15s ease, transform .15s ease;
+    }
+    a.card:hover { border-color: var(--accent); transform: translateY(-2px); }
+    a.card h2 { margin: 0 0 6px; font-size: 19px; color: #f8fafc; }
+    a.card h2 span { color: var(--accent); margin-right: 8px; }
+    a.card p { margin: 0; color: var(--muted); font-size: 14.5px; }
+    footer { margin-top: 34px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--border); padding-top: 18px; }
+    footer a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="34" height="34" role="img" aria-label="CONVOY">
+          <circle cx="24" cy="24" r="17" fill="none" stroke="#38bdf8" stroke-width="4.5" stroke-dasharray="80 27" stroke-linecap="round" transform="rotate(-50 24 24)" />
+          <circle cx="24" cy="24" r="5" fill="#2dd4bf" />
+        </svg>
+      </div>
+      <div class="brand-name">CONVOY</div>
+    </div>
+    <h1>Legal &amp; Support</h1>
+    <div class="meta">Official privacy and user-data pages for the CONVOY Android app.</div>
+
+    <div class="grid">
+      <a class="card" href="privacy-policy.html">
+        <h2><span>01</span>Privacy Policy</h2>
+        <p>What data CONVOY collects, how it is used and shared, and the rights you have over your data.</p>
+      </a>
+      <a class="card" href="data-deletion.html">
+        <h2><span>02</span>User Data Deletion</h2>
+        <p>How to delete your CONVOY account and data, including data associated with Facebook Login.</p>
+      </a>
+      <a class="card" href="https://github.com/SeifSalehSpider/CONVOY">
+        <h2><span>03</span>Source Code</h2>
+        <p>CONVOY is open source on GitHub. Build instructions and documentation live in the repository.</p>
+      </a>
+    </div>
+
+    <footer>
+      Contact: <a href="mailto:support@convoy.app">support@convoy.app</a> &middot; CONVOY Android app
+    </footer>
+  </div>
+</body>
+</html>
