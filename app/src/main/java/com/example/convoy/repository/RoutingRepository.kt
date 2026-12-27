@@ -20,6 +20,13 @@ object RoutingRepository {
             .baseUrl(BuildConfig.OSRM_BASE_URL)
             .client(
                 OkHttpClient.Builder()
+                    .addInterceptor { chain ->
+                        chain.proceed(
+                            chain.request().newBuilder()
+                                .header("User-Agent", "CONVOY/1.0 (Android; com.example.convoy)")
+                                .build()
+                        )
+                    }
                     .connectTimeout(10, TimeUnit.SECONDS)
                     .readTimeout(15, TimeUnit.SECONDS)
                     .build()

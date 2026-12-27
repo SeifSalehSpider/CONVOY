@@ -15,6 +15,13 @@ object PoiRepository {
             .baseUrl("https://overpass-api.de/")
             .client(
                 OkHttpClient.Builder()
+                    .addInterceptor { chain ->
+                        chain.proceed(
+                            chain.request().newBuilder()
+                                .header("User-Agent", "CONVOY/1.0 (Android; com.example.convoy)")
+                                .build()
+                        )
+                    }
                     .connectTimeout(15, TimeUnit.SECONDS)
                     .readTimeout(25, TimeUnit.SECONDS)
                     .build()
