@@ -12,7 +12,9 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
+import com.example.convoy.BuildConfig
 import com.example.convoy.model.NearbyCategory
+import org.osmdroid.tileprovider.tilesource.ITileSource
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.MapTileIndex
@@ -59,8 +61,34 @@ val DARK_MAP_LABELS = ArcGisTileSource(
     "© Esri"
 )
 
-/** مصدر الخرائط الأساسي عبر OpenStreetMap؛ يعمل مباشرةً مع osmdroid. */
-val CONVOY_MAP_TILES = TileSourceFactory.MAPNIK
+/**
+ * Selected map tile configuration.
+ * - "esri" (default): dark Esri Canvas basemap + label overlay (matches the dark neon UI).
+ * - "osm": OpenStreetMap Mapnik tiles; intended for development/small-scale use only and
+ *   subject to the OSMF tile usage policy.
+ */
+data class ConvoyMapTiles(
+    val base: ITileSource,
+    val labels: ITileSource?,
+    val attribution: String,
+    val attributionUrl: String
+)
+
+val CONVOY_MAP_TILES: ConvoyMapTiles = if (BuildConfig.MAP_TILE_SOURCE == "osm") {
+    ConvoyMapTiles(
+        base = TileSourceFactory.MAPNIK,
+        labels = null,
+        attribution = "© OpenStreetMap contributors",
+        attributionUrl = "https://www.openstreetmap.org/copyright"
+    )
+} else {
+    ConvoyMapTiles(
+        base = DARK_MAP_TILES,
+        labels = DARK_MAP_LABELS,
+        attribution = "© Esri, HERE, Garmin, © OpenStreetMap contributors",
+        attributionUrl = "https://www.esri.com/en-us/legal/terms/full-master-agreement"
+    )
+}
 
 /** ألوان النيون للماركرات (زي الصورة المرجعية). */
 val NEON_MEMBER_COLORS = intArrayOf(

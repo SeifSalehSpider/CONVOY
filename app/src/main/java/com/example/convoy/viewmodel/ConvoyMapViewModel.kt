@@ -185,8 +185,10 @@ class ConvoyMapViewModel : ViewModel() {
                     )
                 }
                 if (destinationKey != key || _currentRoute.value != route) return@launch
-                _isOffRoute.value = analysis.distanceFromRoute > OFF_ROUTE_THRESHOLD_METERS
-                offRouteReadings = if (_isOffRoute.value) offRouteReadings + 1 else 0
+                // Require several consecutive off-route readings before showing the banner and rerouting.
+                val isOffRouteReading = analysis.distanceFromRoute > OFF_ROUTE_THRESHOLD_METERS
+                offRouteReadings = if (isOffRouteReading) offRouteReadings + 1 else 0
+                _isOffRoute.value = offRouteReadings >= OFF_ROUTE_READINGS_REQUIRED
                 _upcomingInstruction.value = analysis.nextInstruction
                 _distanceToNextTurn.value = analysis.distanceToNextTurn
                 _remainingDistanceMeters.value = route.distanceMeters * (1.0 - analysis.routeProgress)
@@ -243,6 +245,7 @@ class ConvoyMapViewModel : ViewModel() {
                         _selectedRouteIndex.value = 0
                         _currentRoute.value = routes.firstOrNull()
                         offRouteReadings = 0
+                        _isOffRoute.value = false
                         updateGuidance(activeConvoy.value, currentUserLocation.value)
                     }.onFailure { error ->
                         _routeError.value = error.message ?: "Could not calculate a route"
@@ -386,6 +389,7 @@ class ConvoyMapViewModel : ViewModel() {
     fun searchNearbyServices(category: NearbyCategory) {
         nearbySearchJob?.cancel()
         val generation = ++nearbySearchGeneration
+        _nearbyCategory.value = category
         val location = currentUserLocation.value
         if (location == null) {
             _isLoadingNearbyPlaces.value = false
@@ -394,7 +398,6 @@ class ConvoyMapViewModel : ViewModel() {
             return
         }
         nearbySearchJob = viewModelScope.launch {
-            _nearbyCategory.value = category
             _isLoadingNearbyPlaces.value = true
             _nearbyPlacesError.value = null
             try {

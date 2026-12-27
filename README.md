@@ -61,6 +61,16 @@ guarantee. Set `convoyOsrmBaseUrl` to an OSRM-compatible HTTPS endpoint for prod
 The app requests full route geometry, alternatives and turn steps. If routing fails, the UI shows an
 error instead of presenting a straight-line approximation as a drivable route.
 
+### Map tile source
+
+The default build uses **Esri Dark Gray Canvas** tiles + labels (dark UI). To build with
+OpenStreetMap Mapnik tiles instead (development / small-scale testing only, subject to the
+[OSMF tile usage policy](https://operations.osmfoundation.org/policies/tiles/)):
+
+```powershell
+.\gradlew.bat assembleDebug -PconvoyTileSource=osm
+```
+
 ## 3. Build modes
 
 ### Local mode (default, no secrets)
@@ -229,13 +239,15 @@ Firebase mode (requires `app/google-services.json` + deployed rules):
   [`docs/data-deletion.html`](docs/data-deletion.html). To publish them with GitHub Pages: push the
   repo to GitHub, open **Settings → Pages**, choose **Deploy from a branch → main → `/docs`**, then
   use these URLs in Facebook App Dashboard → App Settings → Basic:
-  - Privacy Policy URL: `https://<github-user>.github.io/<repo>/privacy-policy.html`
-  - User Data Deletion → Instructions URL: `https://<github-user>.github.io/<repo>/data-deletion.html`
+  - Privacy Policy URL: `https://seifsalehspider.github.io/CONVOY/privacy-policy.html`
+  - User Data Deletion → Instructions URL: `https://seifsalehspider.github.io/CONVOY/data-deletion.html`
+  - Landing page: `https://seifsalehspider.github.io/CONVOY/`
 
-- **Maps:** osmdroid 6.1.20 with Esri Dark Gray Canvas tiles + labels, heading-aware animated car
-  markers, persisted camera position, convoy bounds fitting and neon route polyline
-  (`ui/screens/MapStyle.kt`). Do **not** use `TileSourceFactory.MAPNIK`
-  (`tile.openstreetmap.org` blocks app User-Agents). A clear app-specific User-Agent is mandatory.
+- **Maps:** osmdroid 6.1.20 with heading-aware animated car markers, persisted camera position,
+  convoy bounds fitting and a neon route polyline (`ui/screens/MapStyle.kt`). Default tiles are
+  Esri Dark Gray Canvas + labels; select OpenStreetMap Mapnik at build time with
+  `-PconvoyTileSource=osm` (development/small-scale testing only, per the OSMF tile usage policy).
+  Attribution is shown per active source. A clear app-specific User-Agent is mandatory.
 - **Routing & navigation:** configurable OSRM endpoint; route alternatives, shared destination
   waypoints, distance/remaining ETA, OSRM turn instructions, voice guidance, off-route detection and
   automatic rerouting. The public OSRM demo is development-only.

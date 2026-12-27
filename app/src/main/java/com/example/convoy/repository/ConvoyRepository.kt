@@ -19,9 +19,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+/** Maximum time a destination write waits for the RTDB ack before falling back to local state. */
+private const val CLOUD_WRITE_TIMEOUT_MILLIS = 8_000L
 
 object ConvoyRepository {
     private val _activeConvoy = MutableStateFlow<Convoy?>(null)
@@ -259,18 +263,21 @@ object ConvoyRepository {
         if (current.convoyId != convoyId) {
             return Result.failure(IllegalStateException("The active convoy changed"))
         }
+        val database = firebaseDb
+        if (database == null && BuildConfig.FIREBASE_CONFIGURED) {
+            return Result.failure(IllegalStateException("Firebase database is unavailable"))
+        }
         return try {
-            val database = firebaseDb
-            if (database == null && BuildConfig.FIREBASE_CONFIGURED) {
-                return Result.failure(IllegalStateException("Firebase database is unavailable"))
+            // Wait at most CLOUD_WRITE_TIMEOUT_MILLIS for the RTDB acknowledgement. If the
+            // device is offline, the Firebase SDK keeps the pending write and flushes it on
+            // reconnect; applying it locally meanwhile keeps the "Sharing…" UI from hanging.
+            if (database != null) {
+                withTimeoutOrNull(CLOUD_WRITE_TIMEOUT_MILLIS) {
+                    database.reference.child("convoys").child(convoyId).child("destination")
+                        .setValue(destination).awaitDatabase()
+                }
             }
-            database?.reference?.child("convoys")?.child(convoyId)?.child("destination")
-                ?.setValue(destination)?.awaitDatabase()
-            _activeConvoy.value?.takeIf { it.convoyId == convoyId }?.let { latest ->
-                val updated = latest.copy(destination = destination)
-                _activeConvoy.value = updated
-                LocalDatabase.saveConvoy(updated)
-            }
+            applyLocalDestination(convoyId, destination)
             Result.success(Unit)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -284,22 +291,30 @@ object ConvoyRepository {
         if (current.convoyId != convoyId) {
             return Result.failure(IllegalStateException("The active convoy changed"))
         }
+        val database = firebaseDb
+        if (database == null && BuildConfig.FIREBASE_CONFIGURED) {
+            return Result.failure(IllegalStateException("Firebase database is unavailable"))
+        }
         return try {
-            val database = firebaseDb
-            if (database == null && BuildConfig.FIREBASE_CONFIGURED) {
-                return Result.failure(IllegalStateException("Firebase database is unavailable"))
+            if (database != null) {
+                withTimeoutOrNull(CLOUD_WRITE_TIMEOUT_MILLIS) {
+                    database.reference.child("convoys").child(convoyId).child("destination")
+                        .removeValue().awaitDatabase()
+                }
             }
-            database?.reference?.child("convoys")?.child(convoyId)?.child("destination")
-                ?.removeValue()?.awaitDatabase()
-            _activeConvoy.value?.takeIf { it.convoyId == convoyId }?.let { latest ->
-                val updated = latest.copy(destination = null)
-                _activeConvoy.value = updated
-                LocalDatabase.saveConvoy(updated)
-            }
+            applyLocalDestination(convoyId, null)
             Result.success(Unit)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Result.failure(e)
+        }
+    }
+
+    private fun applyLocalDestination(convoyId: String, destination: Destination?) {
+        _activeConvoy.value?.takeIf { it.convoyId == convoyId }?.let { latest ->
+            val updated = latest.copy(destination = destination)
+            _activeConvoy.value = updated
+            LocalDatabase.saveConvoy(updated)
         }
     }
 

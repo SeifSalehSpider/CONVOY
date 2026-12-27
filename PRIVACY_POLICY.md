@@ -1,6 +1,6 @@
 # CONVOY — Privacy Policy
 
-**Effective date:** 24 December 2026 · **Last updated:** 24 December 2026
+**Effective date:** 24 December 2026 · **Last updated:** 27 December 2026
 **App:** CONVOY for Android (`com.example.convoy`)
 **Contact:** seifa2149@gmail.com
 
@@ -41,9 +41,12 @@ do not post to Facebook on your behalf. You can delete your account and data in 
   overwritten on each update and is removed when you leave the convoy, when the convoy is disbanded,
   or automatically when your app disconnects.
 - **No location history.** CONVOY does not keep a history of your past positions. Map tiles
-  (Esri/OpenStreetMap via osmdroid) receive technical request data (IP address, CONVOY User-Agent),
-  not your identity. Route requests send origin/destination coordinates to the OSRM routing service,
-  and nearby gas-station searches send the map area to the Overpass API.
+  (Esri Dark Gray Canvas or OpenStreetMap tiles via osmdroid, depending on the app build) receive
+  technical request data (IP address, CONVOY User-Agent), not your identity. Route requests send
+  origin, stops and destination coordinates to the OSRM routing service. Nearby-services searches
+  (fuel, restaurants, car services, hospitals) send the search area to the Overpass API, and
+  place-name searches are sent to Android's Geocoder provider (which may contact Google or another
+  location provider).
 
 ### 1.3 Convoy content
 - Convoys you create or join: convoy name, invite code, members and roles, shared destination,
@@ -73,7 +76,7 @@ do not post to Facebook on your behalf. You can delete your account and data in 
 | --- | --- |
 | Create/manage guest accounts, recovery, Facebook linking and cloud sync | User ID, Facebook login data (name, email, picture, Facebook user ID), profile fields, avatar |
 | Create, join and run convoys; show members, invite codes and destinations | Convoy content, profile data |
-| Live positions, separation warnings, route guidance and nearby gas stations | Location, map coordinates |
+| Live positions, separation warnings, route guidance and nearby places | Location, map coordinates |
 | Convoy chat, road reports, checkpoints and voice / PTT | Convoy content, microphone audio while in use |
 | Reliability, security and crash fixes | Crash/diagnostic data, technical logs |
 | Answer deletion and privacy requests | Account ID, membership index, convoy content |
@@ -90,9 +93,9 @@ working. We do not use your data for automated decision-making or profiling, and
   provider acting on our behalf.
 - **Meta / Facebook** — only if you choose Facebook Login or link Facebook, to authenticate you and
   (when you use Facebook sign-in) recover your account on a new device.
-- **Map, routing and place services** — Esri / OpenStreetMap tile servers, OSRM routing and Overpass
-  API receive the technical request data needed to return map tiles, routes or nearby gas stations
-  (IP address, User-Agent, requested coordinates).
+- **Map, routing and place services** — Esri / OpenStreetMap tile servers, OSRM routing, Overpass
+  API and Android's Geocoder provider receive the technical request data needed to return map tiles,
+  routes, nearby places or place suggestions (IP address, User-Agent, requested coordinates or text).
 - **Legal and safety** — we may disclose data if required by law or necessary to protect safety and
   rights.
 

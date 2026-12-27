@@ -29,51 +29,48 @@ object PoiRepository {
         longitude: Double,
         category: NearbyCategory,
         radiusMeters: Int = 5_000
-    ): Result<List<NearbyPlace>> {
+    ): Result<List<NearbyPlace>> = try {
         require(latitude in -90.0..90.0 && longitude in -180.0..180.0) {
             "Location is outside valid coordinate bounds"
         }
         require(radiusMeters in 100..50_000) { "Search radius must be between 100 m and 50 km" }
         val query = buildQuery(latitude, longitude, category, radiusMeters)
-
-        return try {
-            val response = api.getGasStations(query)
-            if (!response.isSuccessful) {
-                throw IllegalStateException("Nearby services returned HTTP ${response.code()}")
-            }
-            val elements = response.body()?.elements
-                ?: throw IllegalStateException("Nearby services returned an empty response")
-            val places = elements.mapNotNull { element ->
-                val lat = element.lat ?: element.center?.lat
-                val lon = element.lon ?: element.center?.lon
-                if (lat == null || lon == null) return@mapNotNull null
-                NearbyPlace(
-                    id = "${element.type}:${element.id}",
-                    name = element.tags?.get("name")
-                        ?: element.tags?.get("brand")
-                        ?: category.label,
-                    address = listOfNotNull(
-                        element.tags?.get("addr:street"),
-                        element.tags?.get("addr:housenumber"),
-                        element.tags?.get("addr:city")
-                    ).joinToString(", "),
-                    category = category,
-                    latitude = lat,
-                    longitude = lon,
-                    openingHours = element.tags?.get("opening_hours").orEmpty()
+        val response = api.getGasStations(query)
+        if (!response.isSuccessful) {
+            throw IllegalStateException("Nearby services returned HTTP ${response.code()}")
+        }
+        val elements = response.body()?.elements
+            ?: throw IllegalStateException("Nearby services returned an empty response")
+        val places = elements.mapNotNull { element ->
+            val lat = element.lat ?: element.center?.lat
+            val lon = element.lon ?: element.center?.lon
+            if (lat == null || lon == null) return@mapNotNull null
+            NearbyPlace(
+                id = "${element.type}:${element.id}",
+                name = element.tags?.get("name")
+                    ?: element.tags?.get("brand")
+                    ?: category.label,
+                address = listOfNotNull(
+                    element.tags?.get("addr:street"),
+                    element.tags?.get("addr:housenumber"),
+                    element.tags?.get("addr:city")
+                ).joinToString(", "),
+                category = category,
+                latitude = lat,
+                longitude = lon,
+                openingHours = element.tags?.get("opening_hours").orEmpty()
+            )
+        }
+        Result.success(
+            places.sortedBy { place ->
+                LocationRepository.calculateDistanceMeters(
+                    latitude, longitude, place.latitude, place.longitude
                 )
             }
-            Result.success(
-                places.sortedBy { place ->
-                    LocationRepository.calculateDistanceMeters(
-                        latitude, longitude, place.latitude, place.longitude
-                    )
-                }
-            )
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Result.failure(e)
-        }
+        )
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        Result.failure(e)
     }
 
     private fun buildQuery(

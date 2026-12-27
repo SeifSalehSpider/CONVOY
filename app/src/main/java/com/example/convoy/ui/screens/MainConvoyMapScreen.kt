@@ -56,6 +56,7 @@ import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.events.MapListener
 import org.osmdroid.events.ScrollEvent
 import org.osmdroid.events.ZoomEvent
+import org.osmdroid.tileprovider.MapTileProviderBasic
 import org.osmdroid.config.Configuration
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.util.BoundingBox
@@ -65,6 +66,7 @@ import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.ScaleBarOverlay
+import org.osmdroid.views.overlay.TilesOverlay
 import org.osmdroid.views.overlay.compass.CompassOverlay
 import org.osmdroid.views.overlay.compass.InternalCompassOrientationProvider
 import com.example.convoy.repository.LocationRepository
@@ -127,7 +129,7 @@ fun MainConvoyMapScreen(
     var placeSearchQuery by remember { mutableStateOf("") }
     var destinationError by remember { mutableStateOf<String?>(null) }
     var nearbyActionError by remember { mutableStateOf<String?>(null) }
-    var lastSpokenInstruction by remember { mutableStateOf<String?>(null) }
+    var lastSpokenInstructionKey by remember { mutableStateOf<String?>(null) }
     var mapViewRef by remember { mutableStateOf<MapView?>(null) }
     val dynamicOverlays = remember { mutableListOf<Overlay>() }
     val memberMarkers = remember { mutableMapOf<String, Marker>() }
@@ -165,9 +167,15 @@ fun MainConvoyMapScreen(
         }
     }
 
-    LaunchedEffect(isNavigationActive, upcomingInstruction?.text, distanceToNextTurn, ttsReady) {
+    LaunchedEffect(currentRoute) {
+        // A new route (reroute or another alternative) should announce its maneuvers again,
+        // even if a maneuver keeps the same wording as before.
+        lastSpokenInstructionKey = null
+    }
+
+    LaunchedEffect(isNavigationActive, upcomingInstruction, distanceToNextTurn, ttsReady) {
         if (!isNavigationActive) {
-            lastSpokenInstruction = null
+            lastSpokenInstructionKey = null
             return@LaunchedEffect
         }
         val instruction = upcomingInstruction ?: return@LaunchedEffect
@@ -177,13 +185,21 @@ fun MainConvoyMapScreen(
         } else {
             VOICE_GUIDANCE_DISTANCE_METERS
         }
-        if (isNavigationActive &&
-            ttsReady &&
+        // Key by maneuver identity (position + wording), not by text alone: successive
+        // unnamed turns can share the same text but must each be announced.
+        val instructionKey = listOf(
+            instruction.maneuverType,
+            instruction.modifier,
+            instruction.latitude.toString(),
+            instruction.longitude.toString(),
+            instruction.text
+        ).joinToString("|")
+        if (ttsReady &&
             distance <= voiceThreshold &&
-            instruction.text != lastSpokenInstruction
+            instructionKey != lastSpokenInstructionKey
         ) {
             textToSpeech.speak(instruction.text, TextToSpeech.QUEUE_FLUSH, null, "convoy-turn")
-            lastSpokenInstruction = instruction.text
+            lastSpokenInstructionKey = instructionKey
         }
     }
 
@@ -221,7 +237,7 @@ fun MainConvoyMapScreen(
                 }
                 val cameraPreferences = PreferenceManager.getDefaultSharedPreferences(ctx)
                 MapView(ctx).apply {
-                    setTileSource(CONVOY_MAP_TILES)
+                    setTileSource(CONVOY_MAP_TILES.base)
                     setUseDataConnection(true)
                     setMultiTouchControls(true)
                     setBuiltInZoomControls(true)
@@ -231,6 +247,15 @@ fun MainConvoyMapScreen(
                     overlayManager.tilesOverlay.apply {
                         loadingBackgroundColor = MAP_BG_COLOR
                         loadingLineColor = AndroidColor.TRANSPARENT
+                    }
+                    // Optional label layer above the dark basemap and below route/markers.
+                    CONVOY_MAP_TILES.labels?.let { labelTiles ->
+                        overlays.add(
+                            TilesOverlay(MapTileProviderBasic(ctx, labelTiles), ctx).apply {
+                                loadingBackgroundColor = AndroidColor.TRANSPARENT
+                                loadingLineColor = AndroidColor.TRANSPARENT
+                            }
+                        )
                     }
                     val savedLatitude = cameraPreferences.getString("map_last_latitude", null)?.toDoubleOrNull()
                     val savedLongitude = cameraPreferences.getString("map_last_longitude", null)?.toDoubleOrNull()
@@ -780,6 +805,7 @@ fun MainConvoyMapScreen(
 
             FloatingActionButton(
                 onClick = {
+                    nearbyActionError = null
                     showNearbyServices = true
                     mapViewModel.searchNearbyServices(NearbyCategory.FUEL)
                 },
@@ -848,10 +874,10 @@ fun MainConvoyMapScreen(
                     }
                 }
 
-                // Attribution once, outside the members list (required by OSM).
+                // Attribution once, outside the members list (required by the map provider).
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "© OpenStreetMap contributors",
+                    text = CONVOY_MAP_TILES.attribution,
                     color = Color(0xFFC4B5FD),
                     fontSize = 10.sp,
                     modifier = Modifier
@@ -860,7 +886,7 @@ fun MainConvoyMapScreen(
                             context.startActivity(
                                 Intent(
                                     Intent.ACTION_VIEW,
-                                    Uri.parse("https://www.openstreetmap.org/copyright")
+                                    Uri.parse(CONVOY_MAP_TILES.attributionUrl)
                                 )
                             )
                         }
@@ -900,6 +926,26 @@ fun MainConvoyMapScreen(
                         color = Color(0xFF94A3B8),
                         fontSize = 13.sp
                     )
+
+                    val currentLocation = userLocation
+                    if (currentLocation != null) {
+                        TextButton(
+                            onClick = {
+                                selectedDestinationPoint = GeoPoint(currentLocation.latitude, currentLocation.longitude)
+                                if (destName.isBlank()) destName = "My current location"
+                                if (destAddress.isBlank()) {
+                                    destAddress = "%.5f, %.5f".format(
+                                        currentLocation.latitude,
+                                        currentLocation.longitude
+                                    )
+                                }
+                                destinationError = null
+                            },
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text("Use my current location", color = Color(0xFFC4B5FD))
+                        }
+                    }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1052,7 +1098,10 @@ fun MainConvoyMapScreen(
 
     if (showNearbyServices) {
         ModalBottomSheet(
-            onDismissRequest = { showNearbyServices = false },
+            onDismissRequest = {
+                showNearbyServices = false
+                nearbyActionError = null
+            },
             containerColor = Color(0xFF0B1020),
             contentColor = Color.White
         ) {
@@ -1068,7 +1117,10 @@ fun MainConvoyMapScreen(
                     items(NearbyCategory.values().toList()) { category ->
                         FilterChip(
                             selected = nearbyCategory == category,
-                            onClick = { mapViewModel.searchNearbyServices(category) },
+                            onClick = {
+                                nearbyActionError = null
+                                mapViewModel.searchNearbyServices(category)
+                            },
                             label = { Text(category.label) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = Color(0xFF5B21B6),

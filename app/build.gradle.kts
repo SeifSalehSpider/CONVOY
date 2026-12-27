@@ -24,6 +24,14 @@ val convoyOsrmBaseUrl = (
     providers.gradleProperty("convoyOsrmBaseUrl").orNull
         ?: "https://router.project-osrm.org/"
     ).trim().let { url -> if (url.endsWith("/")) url else "$url/" }
+// Map tile provider: "esri" (Dark Gray Canvas, default dark theme) or "osm" (Mapnik).
+val convoyTileSource = (
+    providers.gradleProperty("convoyTileSource").orNull ?: "esri"
+    ).trim().lowercase().also { source ->
+    require(source == "esri" || source == "osm") {
+        "convoyTileSource must be 'esri' or 'osm' (got '$source')"
+    }
+}
 
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
@@ -61,6 +69,7 @@ android {
         buildConfigField("String", "FACEBOOK_APP_ID", "\"$facebookAppId\"")
         buildConfigField("boolean", "FACEBOOK_CONFIGURED", facebookConfigured.toString())
         buildConfigField("String", "OSRM_BASE_URL", "\"$convoyOsrmBaseUrl\"")
+        buildConfigField("String", "MAP_TILE_SOURCE", "\"$convoyTileSource\"")
     }
 
     buildTypes {
