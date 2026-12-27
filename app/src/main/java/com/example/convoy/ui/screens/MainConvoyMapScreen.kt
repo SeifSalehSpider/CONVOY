@@ -1,5 +1,6 @@
 package com.example.convoy.ui.screens
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
@@ -7,6 +8,7 @@ import android.net.Uri
 import android.preference.PreferenceManager
 import android.speech.tts.TextToSpeech
 import android.animation.ValueAnimator
+import android.view.View
 import android.view.animation.DecelerateInterpolator
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.PinDrop
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -36,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,7 +64,6 @@ import org.osmdroid.events.ZoomEvent
 import org.osmdroid.tileprovider.MapTileProviderBasic
 import org.osmdroid.config.Configuration
 import org.osmdroid.util.GeoPoint
-import org.osmdroid.util.BoundingBox
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Overlay
 import org.osmdroid.views.overlay.MapEventsOverlay
@@ -69,10 +73,14 @@ import org.osmdroid.views.overlay.ScaleBarOverlay
 import org.osmdroid.views.overlay.TilesOverlay
 import org.osmdroid.views.overlay.compass.CompassOverlay
 import org.osmdroid.views.overlay.compass.InternalCompassOrientationProvider
+import com.example.convoy.repository.AuthRepository
 import com.example.convoy.repository.LocationRepository
 import com.example.convoy.util.bearingDegrees
 import com.example.convoy.util.cardinalDirection
 import java.util.Locale
+import kotlin.math.log2
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /** User-Agent واضح ومميز للتطبيق كما تشترط سياسات استخدام سيرفرات الخرائط. */
 const val MAP_USER_AGENT = "CONVOY/1.0 (Android; com.example.convoy; contact: seifa2149@gmail.com)"
@@ -84,6 +92,72 @@ private val NEON_ROUTE_MID = AndroidColor.parseColor("#99A855F7")
 private val NEON_ROUTE_CORE = AndroidColor.parseColor("#FFF5F3FF")
 private const val VOICE_GUIDANCE_DISTANCE_METERS = 500.0
 private const val ARRIVAL_VOICE_DISTANCE_METERS = 35.0
+
+/**
+ * Frames [points] inside the part of the map that is not covered by the HUD cards/FABs,
+ * so destination flags and the driver's marker are never hidden under the overlays.
+ */
+private fun fitMapPoints(
+    mapView: MapView,
+    points: List<GeoPoint>,
+    topInsetPx: Int,
+    bottomInsetPx: Int,
+    rightInsetPx: Int,
+    maxZoom: Double = 16.5
+) {
+    val width = mapView.width
+    val height = mapView.height
+    if (width <= 0 || height <= 0) return
+    val distinct = points.distinctBy { "${it.latitude}:${it.longitude}" }
+    if (distinct.isEmpty()) return
+    val density = mapView.resources.displayMetrics.density
+    // Keep enough room for the full marker artwork, not just its anchor point:
+    // the destination flag/3D car icons extend ~90dp above their anchor.
+    val topMarginPx = (96f * density).toInt()
+    val bottomMarginPx = (64f * density).toInt()
+    val sideMarginPx = (56f * density).toInt()
+    val left = sideMarginPx
+    val top = (topInsetPx.coerceAtLeast(0) + topMarginPx).coerceAtMost(height / 2)
+    val right = (rightInsetPx.coerceAtLeast(0) + sideMarginPx).coerceAtMost(width / 2)
+    val bottom = (bottomInsetPx.coerceAtLeast(0) + bottomMarginPx).coerceAtMost(height / 2)
+    val availableWidth = (width - left - right).coerceAtLeast(1)
+    val availableHeight = (height - top - bottom).coerceAtLeast(1)
+
+    if (distinct.size == 1) {
+        mapView.controller.stopAnimation(false)
+        mapView.controller.setCenter(distinct.first())
+        mapView.controller.setZoom(maxZoom.coerceAtMost(16.0))
+        return
+    }
+
+    val projection = mapView.projection
+    val pixels = distinct.map { projection.toPixels(it, null) }
+    val minX = pixels.minOf { it.x }
+    val maxX = pixels.maxOf { it.x }
+    val minY = pixels.minOf { it.y }
+    val maxY = pixels.maxOf { it.y }
+    val spanX = (maxX - minX).toDouble()
+    val spanY = (maxY - minY).toDouble()
+    val currentZoom = mapView.zoomLevelDouble
+    val scaleX = if (spanX > 0.5) availableWidth / spanX else Double.POSITIVE_INFINITY
+    val scaleY = if (spanY > 0.5) availableHeight / spanY else Double.POSITIVE_INFINITY
+    val scale = minOf(scaleX, scaleY).coerceAtLeast(0.01)
+    val newZoom = (currentZoom + log2(scale)).coerceIn(3.0, maxZoom)
+    val zoomScale = 2.0.pow(newZoom - currentZoom)
+
+    // Pixel (in the current projection) that must become the new map center so that the
+    // bounding box center lands in the middle of the free map area, not under the HUD.
+    val centerPxX = (minX + maxX) / 2.0
+    val centerPxY = (minY + maxY) / 2.0
+    val targetScreenX = left + availableWidth / 2.0
+    val targetScreenY = top + availableHeight / 2.0
+    val newCenterPxX = centerPxX - (targetScreenX - width / 2.0) / zoomScale
+    val newCenterPxY = centerPxY - (targetScreenY - height / 2.0) / zoomScale
+    val centerGeo = projection.fromPixels(newCenterPxX.roundToInt(), newCenterPxY.roundToInt())
+    mapView.controller.stopAnimation(false)
+    mapView.controller.setZoom(newZoom)
+    mapView.controller.setCenter(GeoPoint(centerGeo.latitude, centerGeo.longitude))
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,6 +196,15 @@ fun MainConvoyMapScreen(
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showVoiceSheet by remember { mutableStateOf(false) }
     var showNearbyServices by remember { mutableStateOf(false) }
+    val markerPrefs = remember(context) {
+        context.getSharedPreferences("convoy_map_prefs", Context.MODE_PRIVATE)
+    }
+    var myMarkerStyle by remember {
+        mutableStateOf(
+            markerPrefs.getString("my_location_marker_style", "car")
+                ?.takeIf { it == "car" || it == "arrow" } ?: "car"
+        )
+    }
     var isChoosingDestination by remember { mutableStateOf(false) }
     var selectedDestinationPoint by remember { mutableStateOf<GeoPoint?>(null) }
     var destName by remember { mutableStateOf("") }
@@ -130,13 +213,22 @@ fun MainConvoyMapScreen(
     var destinationError by remember { mutableStateOf<String?>(null) }
     var nearbyActionError by remember { mutableStateOf<String?>(null) }
     var lastSpokenInstructionKey by remember { mutableStateOf<String?>(null) }
+    var mapAttached by remember { mutableStateOf(false) }
+    var hudBottomPx by remember { mutableStateOf(0) }
+    var bottomCardTopPx by remember { mutableStateOf(0) }
+    var rightColumnLeftPx by remember { mutableStateOf(0) }
     var mapViewRef by remember { mutableStateOf<MapView?>(null) }
     val dynamicOverlays = remember { mutableListOf<Overlay>() }
     val memberMarkers = remember { mutableMapOf<String, Marker>() }
     val memberAnimations = remember { mutableMapOf<String, ValueAnimator>() }
     val memberTargets = remember { mutableMapOf<String, GeoPoint>() }
     val memberIcons = remember { mutableMapOf<Pair<Int, Boolean>, android.graphics.drawable.Drawable>() }
+    val myLocationMarkers = remember { mutableMapOf<String, Marker>() }
+    val myLocationTargets = remember { mutableMapOf<String, GeoPoint>() }
+    val myLocationAnimations = remember { mutableMapOf<String, ValueAnimator>() }
+    val myLocationIcons = remember { mutableMapOf<Triple<String, Int, Boolean>, android.graphics.drawable.Drawable>() }
     var fittedConvoyId by remember { mutableStateOf<String?>(null) }
+    var fittedDestinationKey by remember { mutableStateOf<String?>(null) }
     var hasCenteredOnUserLocation by remember { mutableStateOf(false) }
     val uiScope = rememberCoroutineScope()
     var ttsInitialized by remember { mutableStateOf(false) }
@@ -237,6 +329,15 @@ fun MainConvoyMapScreen(
                 }
                 val cameraPreferences = PreferenceManager.getDefaultSharedPreferences(ctx)
                 MapView(ctx).apply {
+                    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                        override fun onViewAttachedToWindow(v: View) {
+                            mapAttached = true
+                        }
+
+                        override fun onViewDetachedFromWindow(v: View) {
+                            mapAttached = false
+                        }
+                    })
                     setTileSource(CONVOY_MAP_TILES.base)
                     setUseDataConnection(true)
                     setMultiTouchControls(true)
@@ -326,12 +427,17 @@ fun MainConvoyMapScreen(
                 // osmdroid markers initialize their default info window from
                 // MapViewRepository. AndroidView.update may run before the view is
                 // attached, while that repository is still null.
-                if (!mapView.isAttachedToWindow) {
+                if (!mapAttached || !mapView.isAttachedToWindow) {
                     mapView.post { mapView.invalidate() }
                     return@AndroidView
                 }
+                val insetsReady = hudBottomPx > 0 && bottomCardTopPx > 0 && rightColumnLeftPx > 0
+                val topInset = hudBottomPx
+                val bottomInset = (mapView.height - bottomCardTopPx).coerceAtLeast(0)
+                val rightInset = (mapView.width - rightColumnLeftPx).coerceAtLeast(0)
 
                 if (userLocation != null &&
+                    activeConvoy?.destination?.hasCoordinates() != true &&
                     !hasCenteredOnUserLocation &&
                     (userLocation!!.latitude != 0.0 || userLocation!!.longitude != 0.0)
                 ) {
@@ -404,8 +510,14 @@ fun MainConvoyMapScreen(
                     mapView.overlays.add(marker)
                 }
 
+                val currentUserId = AuthRepository.getCurrentUserId()
                 val locatedMembers = activeConvoy?.members?.values
                     ?.mapNotNull { member -> member.location?.let { member to it } }
+                    // The signed-in driver gets the dedicated own-location marker below, which
+                    // can switch between the 3D car and arrow styles.
+                    ?.filter { (member, _) ->
+                        currentUserId.isBlank() || member.userId != currentUserId
+                    }
                     .orEmpty()
                 val visibleMemberIds = locatedMembers.mapTo(mutableSetOf()) { it.first.userId }
                 (memberMarkers.keys - visibleMemberIds).forEach { userId ->
@@ -470,33 +582,138 @@ fun MainConvoyMapScreen(
                     }
                 }
 
+                // Own location marker: always drawn at the live GPS position, default 3D car,
+                // switchable to an arrow from the top HUD button (persisted in preferences).
+                val myLocation = userLocation
+                val myMarkerKey = "self"
+                if (myLocation == null) {
+                    myLocationAnimations.remove(myMarkerKey)?.cancel()
+                    myLocationTargets.remove(myMarkerKey)
+                    myLocationMarkers.remove(myMarkerKey)?.let(mapView.overlays::remove)
+                } else {
+                    val isMyLeader = activeConvoy?.leaderId == currentUserId
+                    val myColor = memberColorFor(currentUserId.ifBlank { "self" })
+                    val myMarker = myLocationMarkers.getOrPut(myMarkerKey) {
+                        Marker(mapView).also { newMarker ->
+                            newMarker.title = "My location"
+                            newMarker.setAnchor(0.5f, 0.5f)
+                            mapView.overlays.add(newMarker)
+                        }
+                    }
+                    myMarker.snippet = "${(myLocation.speed * 3.6f).toInt()} km/h"
+                    myMarker.icon = myLocationIcons.getOrPut(
+                        Triple(myMarkerStyle, myColor, isMyLeader)
+                    ) {
+                        createMyLocationMarker(
+                            context = context,
+                            ringColor = myColor,
+                            isLeader = isMyLeader,
+                            arrow = myMarkerStyle == "arrow"
+                        )
+                    }
+                    val headingDelta = (myLocation.heading - myMarker.rotation + 540f) % 360f - 180f
+                    myMarker.rotation = (myMarker.rotation + headingDelta * 0.4f + 360f) % 360f
+
+                    val target = GeoPoint(myLocation.latitude, myLocation.longitude)
+                    val previousTarget = myLocationTargets[myMarkerKey]
+                    if (previousTarget == null ||
+                        LocationRepository.calculateDistanceMeters(
+                            previousTarget.latitude,
+                            previousTarget.longitude,
+                            target.latitude,
+                            target.longitude
+                        ) > 0.5
+                    ) {
+                        myLocationAnimations.remove(myMarkerKey)?.cancel()
+                        val start = myMarker.position as? GeoPoint ?: target
+                        myLocationTargets[myMarkerKey] = target
+                        if (LocationRepository.calculateDistanceMeters(
+                                start.latitude, start.longitude, target.latitude, target.longitude
+                            ) > 1.0
+                        ) {
+                            myLocationAnimations[myMarkerKey] = ValueAnimator.ofFloat(0f, 1f).apply {
+                                duration = 700L
+                                interpolator = DecelerateInterpolator()
+                                addUpdateListener { animation ->
+                                    val fraction = animation.animatedValue as Float
+                                    myMarker.position = GeoPoint(
+                                        start.latitude + (target.latitude - start.latitude) * fraction,
+                                        start.longitude + (target.longitude - start.longitude) * fraction
+                                    )
+                                    mapView.invalidate()
+                                }
+                                start()
+                            }
+                        } else {
+                            myMarker.position = target
+                        }
+                    }
+                }
+
                 if (activeConvoy == null) fittedConvoyId = null
                 val convoyId = activeConvoy?.convoyId
-                val fitPoints = locatedMembers.map { (_, location) ->
+                val convoyFitPoints = locatedMembers.map { (_, location) ->
                     GeoPoint(location.latitude, location.longitude)
                 } + listOfNotNull(
+                    userLocation?.let { GeoPoint(it.latitude, it.longitude) },
                     activeConvoy?.destination?.takeIf { it.hasCoordinates() }?.let {
                         GeoPoint(it.latitude, it.longitude)
                     }
                 ) + activeConvoy?.destination?.stops.orEmpty().map {
                     GeoPoint(it.latitude, it.longitude)
                 }
-                if (convoyId != null && convoyId != fittedConvoyId && fitPoints.isNotEmpty()) {
+                if (convoyId != null && convoyId != fittedConvoyId && insetsReady && convoyFitPoints.isNotEmpty()) {
                     fittedConvoyId = convoyId
                     mapView.post {
-                        val distinctPoints = fitPoints.distinctBy { "${it.latitude}:${it.longitude}" }
-                        if (distinctPoints.size == 1) {
-                            mapView.controller.setCenter(distinctPoints.first())
-                            mapView.controller.setZoom(15.5)
-                        } else {
-                            mapView.zoomToBoundingBox(
-                                BoundingBox.fromGeoPoints(distinctPoints),
-                                true,
-                                (48 * context.resources.displayMetrics.density).toInt()
+                        fitMapPoints(
+                            mapView = mapView,
+                            points = convoyFitPoints,
+                            topInsetPx = topInset,
+                            bottomInsetPx = bottomInset,
+                            rightInsetPx = rightInset,
+                            maxZoom = 15.5
+                        )
+                    }
+                }
+
+                // When a destination is set (or its stops change), frame the user, the route
+                // and the destination flag inside the area not covered by HUD cards/FABs.
+                val activeDestination = activeConvoy?.destination?.takeIf { it.hasCoordinates() }
+                val destinationKey = activeDestination?.let { dest ->
+                    val stopsKey = dest.stops.joinToString("|") { "${it.latitude},${it.longitude}" }
+                    "${dest.latitude}:${dest.longitude}:$stopsKey"
+                }
+                if (destinationKey == null) {
+                    fittedDestinationKey = null
+                } else if (activeDestination != null && insetsReady) {
+                    val routePoints = currentRoute?.points.orEmpty().map {
+                        GeoPoint(it.latitude, it.longitude)
+                    }
+                    val fitKey = "$destinationKey|route=${routePoints.isNotEmpty()}"
+                    if (fitKey != fittedDestinationKey) {
+                        fittedDestinationKey = fitKey
+                        val points = (
+                            routePoints +
+                                GeoPoint(activeDestination.latitude, activeDestination.longitude) +
+                                activeDestination.stops.map {
+                                    GeoPoint(it.latitude, it.longitude)
+                                } +
+                                listOfNotNull(userLocation?.let {
+                                    GeoPoint(it.latitude, it.longitude)
+                                })
+                            )
+                        mapView.post {
+                            fitMapPoints(
+                                mapView = mapView,
+                                points = points,
+                                topInsetPx = topInset,
+                                bottomInsetPx = bottomInset,
+                                rightInsetPx = rightInset
                             )
                         }
                     }
                 }
+
                 mapView.invalidate()
             }
         )
@@ -505,6 +722,9 @@ fun MainConvoyMapScreen(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
+                .onGloballyPositioned { coords ->
+                    hudBottomPx = coords.boundsInRoot().bottom.toInt()
+                }
                 .padding(16.dp)
                 .align(Alignment.TopCenter),
             colors = CardDefaults.cardColors(containerColor = Color(0xFF0B1020).copy(alpha = 0.92f)),
@@ -547,8 +767,33 @@ fun MainConvoyMapScreen(
                         )
                     }
 
-                    IconButton(onClick = { showSettingsDialog = true }) {
-                        Icon(Icons.Default.Settings, contentDescription = "Convoy Settings", tint = Color.White)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                val nextStyle = if (myMarkerStyle == "car") "arrow" else "car"
+                                myMarkerStyle = nextStyle
+                                markerPrefs.edit()
+                                    .putString("my_location_marker_style", nextStyle)
+                                    .apply()
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (myMarkerStyle == "car") {
+                                    Icons.Default.DirectionsCar
+                                } else {
+                                    Icons.Default.Navigation
+                                },
+                                contentDescription = if (myMarkerStyle == "car") {
+                                    "My location marker: 3D car. Tap to switch to arrow"
+                                } else {
+                                    "My location marker: arrow. Tap to switch to 3D car"
+                                },
+                                tint = Color(0xFF67E8F9)
+                            )
+                        }
+                        IconButton(onClick = { showSettingsDialog = true }) {
+                            Icon(Icons.Default.Settings, contentDescription = "Convoy Settings", tint = Color.White)
+                        }
                     }
                 }
 
@@ -721,6 +966,9 @@ fun MainConvoyMapScreen(
         Column(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
+                .onGloballyPositioned { coords ->
+                    rightColumnLeftPx = coords.boundsInRoot().left.toInt()
+                }
                 .padding(end = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -729,22 +977,22 @@ fun MainConvoyMapScreen(
                     val points = activeConvoy?.members?.values
                         ?.mapNotNull { it.location?.let { loc -> GeoPoint(loc.latitude, loc.longitude) } }
                         .orEmpty() + listOfNotNull(
+                        userLocation?.let { GeoPoint(it.latitude, it.longitude) },
                         activeConvoy?.destination?.takeIf { it.hasCoordinates() }?.let {
                             GeoPoint(it.latitude, it.longitude)
                         }
-                    )
+                    ) + activeConvoy?.destination?.stops.orEmpty().map {
+                        GeoPoint(it.latitude, it.longitude)
+                    }
                     val map = mapViewRef
                     if (map != null && points.isNotEmpty()) {
-                        if (points.size == 1) {
-                            map.controller.animateTo(points.first())
-                            map.controller.setZoom(15.5)
-                        } else {
-                            map.zoomToBoundingBox(
-                                BoundingBox.fromGeoPoints(points),
-                                true,
-                                (48 * context.resources.displayMetrics.density).toInt()
-                            )
-                        }
+                        fitMapPoints(
+                            mapView = map,
+                            points = points,
+                            topInsetPx = hudBottomPx,
+                            bottomInsetPx = (map.height - bottomCardTopPx).coerceAtLeast(0),
+                            rightInsetPx = (map.width - rightColumnLeftPx).coerceAtLeast(0)
+                        )
                     }
                 },
                 containerColor = Color(0xFF151A33),
@@ -829,6 +1077,9 @@ fun MainConvoyMapScreen(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
+                .onGloballyPositioned { coords ->
+                    bottomCardTopPx = coords.boundsInRoot().top.toInt()
+                }
                 .align(Alignment.BottomCenter)
                 .padding(bottom = if (showVoiceSheet) 240.dp else 16.dp, start = 16.dp, end = 16.dp),
             colors = CardDefaults.cardColors(containerColor = Color(0xFF0B1020).copy(alpha = 0.95f)),
