@@ -31,24 +31,21 @@ object AccountCleanup {
             val root = db.reference
             val convoyIds = linkedSetOf<String>()
 
-            // Reverse index (authoritative once the client has joined/created a convoy).
-            // Best-effort read: a not-yet-deployed index rule or a stale entry must not
-            // block account deletion forever.
-            runCatching {
-                root.child("userConvoys").child(userId).get().awaitAuth()?.children?.forEach { child ->
-                    child.key?.takeIf { it.isNotBlank() }?.let { convoyIds.add(it) }
-                }
+            // Read the reverse index before deleting the account so every membership can be
+            // cleaned. Older accounts may not have an index; the active convoy is a fallback.
+            root.child("userConvoys").child(userId).get().awaitAuth()?.children?.forEach { child ->
+                child.key?.takeIf { it.isNotBlank() }?.let { convoyIds.add(it) }
             }
             // Fallback for convoys created before the index existed on this device.
             LocalDatabase.getActiveConvoyId(userId)?.takeIf { it.isNotBlank() }?.let { convoyIds.add(it) }
 
             for (convoyId in convoyIds) {
                 cleanConvoy(db, userId, convoyId)
-                runCatching { root.child("userConvoys").child(userId).child(convoyId).removeValue().awaitAuth() }
+                root.child("userConvoys").child(userId).child(convoyId).removeValue().awaitAuth()
             }
 
-            runCatching { root.child("userConvoys").child(userId).removeValue().awaitAuth() }
-            runCatching { root.child("users").child(userId).removeValue().awaitAuth() }
+            root.child("userConvoys").child(userId).removeValue().awaitAuth()
+            root.child("users").child(userId).removeValue().awaitAuth()
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(
@@ -65,46 +62,38 @@ object AccountCleanup {
         val convoyRef = root.child("convoys").child(convoyId)
 
         // Stale index entry (convoy already disbanded) or no longer a member -> nothing to do.
-        val convoy: Convoy? = runCatching {
-            convoyRef.get().awaitAuth().getValue(Convoy::class.java)
-        }.getOrNull()
+        val convoy: Convoy? = convoyRef.get().awaitAuth().getValue(Convoy::class.java)
         if (convoy == null || !convoy.members.containsKey(userId)) return
 
-        // 1. Remove the user's own contributions (best effort; still a member here).
-        runCatching {
-            root.child("messages").child(convoyId).get().awaitAuth()?.children?.forEach { snap ->
-                val message = snap.getValue(ConvoyMessage::class.java)
-                if (message?.senderId == userId) snap.ref.removeValue().awaitAuth()
-            }
+        // 1. Remove the user's own contributions while membership still grants access.
+        root.child("messages").child(convoyId).get().awaitAuth()?.children?.forEach { snap ->
+            val message = snap.getValue(ConvoyMessage::class.java)
+            if (message?.senderId == userId) snap.ref.removeValue().awaitAuth()
         }
-        runCatching {
-            root.child("roadReports").child(convoyId).get().awaitAuth()?.children?.forEach { snap ->
-                val report = snap.getValue(RoadReport::class.java)
-                if (report?.reportedBy == userId) snap.ref.removeValue().awaitAuth()
-            }
+        root.child("roadReports").child(convoyId).get().awaitAuth()?.children?.forEach { snap ->
+            val report = snap.getValue(RoadReport::class.java)
+            if (report?.reportedBy == userId) snap.ref.removeValue().awaitAuth()
         }
-        runCatching {
-            root.child("checkpoints").child(convoyId).get().awaitAuth()?.children?.forEach { snap ->
-                val checkpoint = snap.getValue(Checkpoint::class.java)
-                if (checkpoint?.createdBy == userId) snap.ref.removeValue().awaitAuth()
-            }
+        root.child("checkpoints").child(convoyId).get().awaitAuth()?.children?.forEach { snap ->
+            val checkpoint = snap.getValue(Checkpoint::class.java)
+            if (checkpoint?.createdBy == userId) snap.ref.removeValue().awaitAuth()
         }
-        runCatching { root.child("ptt").child(convoyId).child(userId).removeValue().awaitAuth() }
+        root.child("ptt").child(convoyId).child(userId).removeValue().awaitAuth()
 
         val remaining = convoy.members.filterKeys { it != userId }
 
         // 2. Last member: disband the convoy, release its code and delete convoy-scoped data.
         if (remaining.isEmpty()) {
             if (convoy.leaderId == userId) {
-                runCatching { root.child("codes").child(convoy.invitationCode).removeValue().awaitAuth() }
-                runCatching { root.child("messages").child(convoyId).removeValue().awaitAuth() }
-                runCatching { root.child("roadReports").child(convoyId).removeValue().awaitAuth() }
-                runCatching { root.child("ptt").child(convoyId).removeValue().awaitAuth() }
-                runCatching { root.child("checkpoints").child(convoyId).removeValue().awaitAuth() }
+                root.child("codes").child(convoy.invitationCode).removeValue().awaitAuth()
+                root.child("messages").child(convoyId).removeValue().awaitAuth()
+                root.child("roadReports").child(convoyId).removeValue().awaitAuth()
+                root.child("ptt").child(convoyId).removeValue().awaitAuth()
+                root.child("checkpoints").child(convoyId).removeValue().awaitAuth()
                 convoyRef.removeValue().awaitAuth()
             } else {
                 // Data inconsistency fallback: remove own membership.
-                runCatching { convoyRef.child("members").child(userId).removeValue().awaitAuth() }
+                convoyRef.child("members").child(userId).removeValue().awaitAuth()
             }
             return
         }

@@ -2,7 +2,7 @@
 
 **Effective date:** 24 December 2026 · **Last updated:** 24 December 2026
 **App:** CONVOY for Android (`com.example.convoy`)
-**Contact:** support@convoy.app
+**Contact:** seifa2149@gmail.com
 
 > A publish-ready web version of this policy is in [`docs/privacy-policy.html`](docs/privacy-policy.html)
 > (with data-deletion instructions in [`docs/data-deletion.html`](docs/data-deletion.html)).
@@ -11,7 +11,7 @@
 location to show you and your convoy members where everyone is, and Firebase / Facebook Login only
 if you use cloud sync or sign in with Facebook. We do not sell your data, we do not show ads, and we
 do not post to Facebook on your behalf. You can delete your account and data in the app at any time
-(Profile → Delete Account & Data), or by emailing support@convoy.app.
+(Profile → Delete Account & Data), or by emailing seifa2149@gmail.com.
 
 ---
 
@@ -125,7 +125,7 @@ We do not share personal data with advertisers or data brokers.
   your Firebase Authentication user. Local session, photo and convoy storage are wiped. For
   Facebook-linked accounts, Firebase requires a recent login, so the app asks you to confirm with
   Facebook first; cancelling leaves your account and data untouched.
-- **By email:** write to support@convoy.app from the email associated with your account (or tell us
+- **By email:** write to seifa2149@gmail.com from the email associated with your account (or tell us
   your Facebook name and app user ID). We will delete your account and data within 30 days and may
   ask for reasonable verification.
 - **Facebook data deletion:** step-by-step instructions are on the
@@ -152,4 +152,4 @@ data already collected.
 
 ## 8. Contact
 
-CONVOY app team — **support@convoy.app**
+CONVOY app team — **seifa2149@gmail.com**

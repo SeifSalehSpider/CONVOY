@@ -1,52 +1,98 @@
 package com.example.convoy.repository
 
-import com.example.convoy.model.GasStation
+import com.example.convoy.model.NearbyCategory
+import com.example.convoy.model.NearbyPlace
 import com.example.convoy.network.OverpassApiService
+import kotlinx.coroutines.CancellationException
 import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
 
 object PoiRepository {
-    private val api: OverpassApiService
-
-    init {
-        val client = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .addInterceptor(HttpLoggingInterceptor().apply {
-                level = HttpLoggingInterceptor.Level.BASIC
-            })
-            .build()
-        val retrofit = Retrofit.Builder()
+    private val api: OverpassApiService by lazy {
+        Retrofit.Builder()
             .baseUrl("https://overpass-api.de/")
-            .client(client)
+            .client(
+                OkHttpClient.Builder()
+                    .connectTimeout(15, TimeUnit.SECONDS)
+                    .readTimeout(25, TimeUnit.SECONDS)
+                    .build()
+            )
             .addConverterFactory(GsonConverterFactory.create())
             .build()
-        api = retrofit.create(OverpassApiService::class.java)
+            .create(OverpassApiService::class.java)
     }
 
-    suspend fun findGasStations(latitude: Double, longitude: Double, radiusMeters: Int = 5_000): List<GasStation> {
-        val query = "[out:json];node[\"amenity\"=\"fuel\"](around:$radiusMeters,$latitude,$longitude);out 50;"
+    suspend fun findNearbyServices(
+        latitude: Double,
+        longitude: Double,
+        category: NearbyCategory,
+        radiusMeters: Int = 5_000
+    ): Result<List<NearbyPlace>> {
+        require(latitude in -90.0..90.0 && longitude in -180.0..180.0) {
+            "Location is outside valid coordinate bounds"
+        }
+        require(radiusMeters in 100..50_000) { "Search radius must be between 100 m and 50 km" }
+        val query = buildQuery(latitude, longitude, category, radiusMeters)
+
         return try {
             val response = api.getGasStations(query)
-            if (!response.isSuccessful) return emptyList()
-            response.body()?.elements?.mapNotNull { element ->
-                val lat = element.lat
-                val lon = element.lon
-                if (lat == null || lon == null) null
-                else GasStation(
-                    id = element.id.toString(),
-                    name = element.tags?.get("name") ?: "Gas station",
+            if (!response.isSuccessful) {
+                throw IllegalStateException("Nearby services returned HTTP ${response.code()}")
+            }
+            val elements = response.body()?.elements
+                ?: throw IllegalStateException("Nearby services returned an empty response")
+            val places = elements.mapNotNull { element ->
+                val lat = element.lat ?: element.center?.lat
+                val lon = element.lon ?: element.center?.lon
+                if (lat == null || lon == null) return@mapNotNull null
+                NearbyPlace(
+                    id = "${element.type}:${element.id}",
+                    name = element.tags?.get("name")
+                        ?: element.tags?.get("brand")
+                        ?: category.label,
+                    address = listOfNotNull(
+                        element.tags?.get("addr:street"),
+                        element.tags?.get("addr:housenumber"),
+                        element.tags?.get("addr:city")
+                    ).joinToString(", "),
+                    category = category,
                     latitude = lat,
                     longitude = lon,
-                    brand = element.tags?.get("brand") ?: "",
-                    operator = element.tags?.get("operator") ?: ""
+                    openingHours = element.tags?.get("opening_hours").orEmpty()
                 )
-            }.orEmpty()
-        } catch (_: Exception) {
-            emptyList()
+            }
+            Result.success(
+                places.sortedBy { place ->
+                    LocationRepository.calculateDistanceMeters(
+                        latitude, longitude, place.latitude, place.longitude
+                    )
+                }
+            )
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(e)
         }
+    }
+
+    private fun buildQuery(
+        latitude: Double,
+        longitude: Double,
+        category: NearbyCategory,
+        radiusMeters: Int
+    ): String {
+        val around = "(around:$radiusMeters,$latitude,$longitude)"
+        val filters = when (category) {
+            NearbyCategory.FUEL ->
+                """nwr["amenity"="fuel"]$around;"""
+            NearbyCategory.RESTAURANT ->
+                """nwr["amenity"~"^(restaurant|fast_food|cafe)$"]$around;"""
+            NearbyCategory.CAR_SERVICE ->
+                """nwr["shop"~"^(car_repair|car_parts|tyres)$"]$around;nwr["amenity"="car_wash"]$around;"""
+            NearbyCategory.HOSPITAL ->
+                """nwr["amenity"~"^(hospital|clinic|doctors)$"]$around;"""
+        }
+        return "[out:json][timeout:20];($filters);out center tags 80;"
     }
 }

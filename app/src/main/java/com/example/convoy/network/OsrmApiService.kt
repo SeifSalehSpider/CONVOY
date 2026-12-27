@@ -10,6 +10,8 @@ interface OsrmApiService {
     suspend fun getRoute(
         @Path("coordinates") coordinates: String,
         @Query("overview") overview: String = "full",
-        @Query("geometries") geometries: String = "polyline"
+        @Query("geometries") geometries: String = "polyline",
+        @Query("steps") steps: Boolean = true,
+        @Query("alternatives") alternatives: Boolean = true
     ): Response<OsrmRouteResponse>
 }

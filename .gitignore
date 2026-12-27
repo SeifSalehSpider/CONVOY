@@ -15,6 +15,11 @@ app/build/
 # Local machine configuration (contains SDK paths)
 local.properties
 
+# Generated APKs, local agent/tooling scratch, stray library source copies
+*.apk
+/.agents/
+/org/
+
 # Secrets — never commit
 google-services.json
 **/google-services.json

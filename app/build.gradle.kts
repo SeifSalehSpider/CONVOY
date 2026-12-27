@@ -19,7 +19,11 @@ val facebookAppId: String = (facebookProps.getProperty("facebookAppId")
     ?: providers.gradleProperty("facebookAppId").orNull ?: "").trim()
 val facebookClientToken: String = (facebookProps.getProperty("facebookClientToken")
     ?: providers.gradleProperty("facebookClientToken").orNull ?: "").trim()
-val facebookConfigured = facebookAppId.isNotBlank()
+val facebookConfigured = facebookAppId.isNotBlank() && facebookClientToken.isNotBlank()
+val convoyOsrmBaseUrl = (
+    providers.gradleProperty("convoyOsrmBaseUrl").orNull
+        ?: "https://router.project-osrm.org/"
+    ).trim().let { url -> if (url.endsWith("/")) url else "$url/" }
 
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
@@ -56,6 +60,7 @@ android {
 
         buildConfigField("String", "FACEBOOK_APP_ID", "\"$facebookAppId\"")
         buildConfigField("boolean", "FACEBOOK_CONFIGURED", facebookConfigured.toString())
+        buildConfigField("String", "OSRM_BASE_URL", "\"$convoyOsrmBaseUrl\"")
     }
 
     buildTypes {
@@ -78,6 +83,18 @@ android {
             // Release signing is read from the git-ignored keystore.properties.
             // If it is missing, Gradle still produces an unsigned release APK.
             if (keystorePropsFile.exists()) {
+                val requiredKeystoreKeys = listOf(
+                    "storeFile",
+                    "storePassword",
+                    "keyAlias",
+                    "keyPassword",
+                )
+                val missingKeystoreKeys = requiredKeystoreKeys.filter { key ->
+                    keystoreProps.getProperty(key).isNullOrBlank()
+                }
+                require(missingKeystoreKeys.isEmpty()) {
+                    "keystore.properties is missing: ${missingKeystoreKeys.joinToString()}"
+                }
                 signingConfig = signingConfigs.create("release") {
                     storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
                     storePassword = keystoreProps.getProperty("storePassword")

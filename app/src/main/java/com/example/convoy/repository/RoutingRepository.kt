@@ -1,74 +1,114 @@
 package com.example.convoy.repository
 
 import com.example.convoy.model.MemberLocation
+import com.example.convoy.model.NavigationInstruction
+import com.example.convoy.model.DestinationStop
 import com.example.convoy.model.RouteInfo
-import com.example.convoy.model.RoutePoint
+import com.example.convoy.BuildConfig
 import com.example.convoy.network.OsrmApiService
+import com.example.convoy.network.OsrmRoute
 import com.example.convoy.util.PolylineDecoder
 import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
 object RoutingRepository {
-    private val apiService: OsrmApiService
-
-    init {
-        val okHttpClient = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .addInterceptor(HttpLoggingInterceptor().apply {
-                level = HttpLoggingInterceptor.Level.BASIC
-            })
-            .build()
-
-        val retrofit = Retrofit.Builder()
-            .baseUrl("https://router.project-osrm.org/")
-            .client(okHttpClient)
+    private val apiService: OsrmApiService by lazy {
+        Retrofit.Builder()
+            .baseUrl(BuildConfig.OSRM_BASE_URL)
+            .client(
+                OkHttpClient.Builder()
+                    .connectTimeout(10, TimeUnit.SECONDS)
+                    .readTimeout(15, TimeUnit.SECONDS)
+                    .build()
+            )
             .addConverterFactory(GsonConverterFactory.create())
             .build()
-
-        apiService = retrofit.create(OsrmApiService::class.java)
+            .create(OsrmApiService::class.java)
     }
 
-    suspend fun calculateRoute(origin: MemberLocation, destLat: Double, destLng: Double): RouteInfo {
-        val coordsStr = "${origin.longitude},${origin.latitude};$destLng,$destLat"
+    suspend fun calculateRoutes(
+        origin: MemberLocation,
+        destLat: Double,
+        destLng: Double,
+        stops: List<DestinationStop> = emptyList()
+    ): Result<List<RouteInfo>> {
+        val coordsStr = buildOsrmCoordinates(origin, stops, destLat, destLng)
         return try {
             val response = apiService.getRoute(coordsStr)
-            if (response.isSuccessful && response.body() != null) {
-                val route = response.body()?.routes?.firstOrNull()
-                if (route != null) {
-                    val points = PolylineDecoder.decode(route.geometry)
-                    RouteInfo(
-                        points = points,
-                        distanceMeters = route.distance,
-                        durationSeconds = route.duration
-                    )
-                } else {
-                    fallbackStraightLine(origin, destLat, destLng)
-                }
-            } else {
-                fallbackStraightLine(origin, destLat, destLng)
+            if (!response.isSuccessful) {
+                throw IllegalStateException("Routing service returned HTTP ${response.code()}")
             }
+            val body = response.body()
+                ?: throw IllegalStateException("Routing service returned an empty response")
+            if (body.code != "Ok") {
+                throw IllegalStateException("Routing service could not find a route (${body.code})")
+            }
+            val routes = body.routes.map { it.toRouteInfo() }
+            if (routes.isEmpty()) throw IllegalStateException("Routing service returned no routes")
+            Result.success(routes)
         } catch (e: Exception) {
-            fallbackStraightLine(origin, destLat, destLng)
+            if (e is CancellationException) throw e
+            Result.failure(e)
         }
     }
+}
 
-    private fun fallbackStraightLine(origin: MemberLocation, destLat: Double, destLng: Double): RouteInfo {
-        val distance = LocationRepository.calculateDistanceMeters(origin.latitude, origin.longitude, destLat, destLng)
-        val estimatedSpeedMps = 13.88 // ~50 km/h
-        val duration = distance / estimatedSpeedMps
-        val points = listOf(
-            RoutePoint(origin.latitude, origin.longitude),
-            RoutePoint((origin.latitude + destLat) / 2.0, (origin.longitude + destLng) / 2.0),
-            RoutePoint(destLat, destLng)
-        )
-        return RouteInfo(
-            points = points,
-            distanceMeters = distance,
-            durationSeconds = duration
-        )
+internal fun OsrmRoute.toRouteInfo(): RouteInfo {
+    require(geometry.isNotBlank()) { "Routing service returned a route without geometry" }
+    val points = PolylineDecoder.decode(geometry)
+    require(points.size >= 2) { "Routing service returned incomplete route geometry" }
+    val instructions = legs.flatMap { leg ->
+        leg.steps.mapNotNull { step ->
+            val location = step.maneuver.location
+            if (location.size < 2) return@mapNotNull null
+            NavigationInstruction(
+                text = formatManeuverInstruction(
+                    type = step.maneuver.type,
+                    modifier = step.maneuver.modifier,
+                    roadName = step.name
+                ),
+                maneuverType = step.maneuver.type,
+                modifier = step.maneuver.modifier,
+                roadName = step.name,
+                latitude = location[1],
+                longitude = location[0],
+                distanceMeters = step.distance,
+                durationSeconds = step.duration
+            )
+        }
+    }
+    return RouteInfo(
+        points = points,
+        distanceMeters = distance,
+        durationSeconds = duration,
+        instructions = instructions
+    )
+}
+
+internal fun buildOsrmCoordinates(
+    origin: MemberLocation,
+    stops: List<DestinationStop>,
+    destinationLatitude: Double,
+    destinationLongitude: Double
+): String = buildList {
+    add("${origin.longitude},${origin.latitude}")
+    stops.forEach { add("${it.longitude},${it.latitude}") }
+    add("$destinationLongitude,$destinationLatitude")
+}.joinToString(";")
+
+internal fun formatManeuverInstruction(type: String, modifier: String, roadName: String): String {
+    val road = roadName.takeIf { it.isNotBlank() }?.let { " onto $it" }.orEmpty()
+    return when (type.lowercase()) {
+        "depart" -> "Head out$road"
+        "arrive" -> "You have arrived"
+        "turn", "end of road", "fork", "on ramp", "off ramp", "merge" ->
+            "Turn ${modifier.ifBlank { "ahead" }}$road"
+        "roundabout", "rotary", "roundabout turn" -> "Enter the roundabout$road"
+        "exit roundabout", "exit rotary" -> "Exit the roundabout$road"
+        "continue", "new name", "notification" -> "Continue$road"
+        else -> "Continue$road"
     }
 }

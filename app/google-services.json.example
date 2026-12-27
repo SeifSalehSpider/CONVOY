@@ -1,0 +1,21 @@
+{
+  "project_info": {
+    "project_id": "your-firebase-project-id"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "download-the-real-file-from-firebase-console",
+        "android_client_info": {
+          "package_name": "com.example.convoy"
+        }
+      },
+      "api_key": [
+        {
+          "current_key": "download-the-real-file-from-firebase-console"
+        }
+      ]
+    }
+  ],
+  "configuration_version": "1"
+}

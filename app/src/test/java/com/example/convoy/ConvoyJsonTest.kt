@@ -4,6 +4,7 @@ import com.example.convoy.model.Convoy
 import com.example.convoy.model.ConvoyMember
 import com.example.convoy.model.ConvoyRole
 import com.example.convoy.model.Destination
+import com.example.convoy.model.DestinationStop
 import com.example.convoy.model.MemberLocation
 import com.example.convoy.repository.convoyFromJson
 import com.example.convoy.repository.convoyToJson
@@ -25,7 +26,16 @@ class ConvoyJsonTest {
             longitude = 31.2357,
             name = "Cairo Tower",
             address = "Zamalek, Cairo",
-            updatedBy = "uid_leader"
+            updatedBy = "uid_leader",
+            stops = listOf(
+                DestinationStop(
+                    stopId = "stop-1",
+                    name = "Fuel stop",
+                    address = "Ring Road",
+                    latitude = 30.1,
+                    longitude = 31.3
+                )
+            )
         ),
         members = mapOf(
             "uid_leader" to ConvoyMember(

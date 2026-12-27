@@ -12,7 +12,9 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
+import com.example.convoy.model.NearbyCategory
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.MapTileIndex
 import kotlin.math.max
 
@@ -56,6 +58,9 @@ val DARK_MAP_LABELS = ArcGisTileSource(
     ".png",
     "© Esri"
 )
+
+/** مصدر الخرائط الأساسي عبر OpenStreetMap؛ يعمل مباشرةً مع osmdroid. */
+val CONVOY_MAP_TILES = TileSourceFactory.MAPNIK
 
 /** ألوان النيون للماركرات (زي الصورة المرجعية). */
 val NEON_MEMBER_COLORS = intArrayOf(
@@ -173,6 +178,138 @@ fun createMemberMarker(
     val fmSpeed = paint.fontMetrics
     canvas.drawText(label, cx, pill.centerY() - (fmSpeed.ascent + fmSpeed.descent) / 2f, paint)
 
+    return BitmapDrawable(context.resources, bitmap)
+}
+
+fun createCarMarker(context: Context, ringColor: Int, isLeader: Boolean): BitmapDrawable {
+    val density = context.resources.displayMetrics.density
+    fun dp(value: Float) = value * density
+
+    val size = dp(76f)
+    val bitmap = Bitmap.createBitmap(size.toInt(), size.toInt(), Bitmap.Config.ARGB_8888)
+    bitmap.density = context.resources.displayMetrics.densityDpi
+    val canvas = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val center = size / 2f
+
+    paint.shader = RadialGradient(
+        center, center, dp(36f),
+        intArrayOf(withAlpha(ringColor, 170), withAlpha(ringColor, 55), Color.TRANSPARENT),
+        floatArrayOf(0f, 0.62f, 1f),
+        Shader.TileMode.CLAMP
+    )
+    canvas.drawCircle(center, center, dp(36f), paint)
+    paint.shader = null
+
+    paint.color = Color.parseColor("#09101F")
+    canvas.drawCircle(center, center, dp(24f), paint)
+    paint.color = ringColor
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = dp(2.5f)
+    canvas.drawCircle(center, center, dp(22f), paint)
+    paint.style = Paint.Style.FILL
+
+    val body = Path().apply {
+        moveTo(center, dp(14f))
+        cubicTo(dp(19f), dp(14f), dp(19f), dp(20f), dp(17f), dp(26f))
+        lineTo(dp(14f), dp(45f))
+        quadTo(dp(13f), dp(50f), dp(19f), dp(51f))
+        lineTo(dp(57f), dp(51f))
+        quadTo(dp(63f), dp(50f), dp(62f), dp(45f))
+        lineTo(dp(59f), dp(26f))
+        cubicTo(dp(57f), dp(20f), dp(57f), dp(14f), center, dp(14f))
+        close()
+    }
+    paint.color = ringColor
+    canvas.drawPath(body, paint)
+
+    paint.color = Color.parseColor("#152238")
+    canvas.drawRoundRect(dp(22f), dp(23f), dp(54f), dp(39f), dp(5f), dp(5f), paint)
+    paint.color = Color.parseColor("#BAE6FD")
+    canvas.drawRoundRect(dp(23f), dp(20f), dp(53f), dp(29f), dp(4f), dp(4f), paint)
+    paint.color = Color.parseColor("#334155")
+    canvas.drawRoundRect(dp(23f), dp(34f), dp(53f), dp(43f), dp(3f), dp(3f), paint)
+
+    paint.color = Color.parseColor("#F8FAFC")
+    canvas.drawRoundRect(dp(20f), dp(15f), dp(27f), dp(18f), dp(1.5f), dp(1.5f), paint)
+    canvas.drawRoundRect(dp(49f), dp(15f), dp(56f), dp(18f), dp(1.5f), dp(1.5f), paint)
+
+    paint.color = Color.parseColor("#020617")
+    canvas.drawRoundRect(dp(15f), dp(27f), dp(19f), dp(36f), dp(2f), dp(2f), paint)
+    canvas.drawRoundRect(dp(57f), dp(27f), dp(61f), dp(36f), dp(2f), dp(2f), paint)
+
+    if (isLeader) {
+        paint.color = Color.parseColor("#FBBF24")
+        paint.textAlign = Paint.Align.CENTER
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        paint.textSize = dp(17f)
+        canvas.drawText("★", dp(62f), dp(19f), paint)
+    }
+    return BitmapDrawable(context.resources, bitmap)
+}
+
+fun createCheckpointMarker(context: Context, label: String): BitmapDrawable {
+    val density = context.resources.displayMetrics.density
+    fun dp(value: Float) = value * density
+    val size = dp(48f)
+    val bitmap = Bitmap.createBitmap(size.toInt(), size.toInt(), Bitmap.Config.ARGB_8888)
+    bitmap.density = context.resources.displayMetrics.densityDpi
+    val canvas = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val center = size / 2f
+    val color = Color.parseColor("#FBBF24")
+    paint.color = withAlpha(color, 80)
+    canvas.drawCircle(center, center, dp(22f), paint)
+    paint.color = Color.parseColor("#111827")
+    canvas.drawCircle(center, center, dp(16f), paint)
+    paint.color = color
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = dp(2.5f)
+    canvas.drawCircle(center, center, dp(15f), paint)
+    paint.style = Paint.Style.FILL
+    paint.textAlign = Paint.Align.CENTER
+    paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    paint.textSize = dp(13f)
+    val metrics = paint.fontMetrics
+    canvas.drawText(label.take(2), center, center - (metrics.ascent + metrics.descent) / 2f, paint)
+    return BitmapDrawable(context.resources, bitmap)
+}
+
+fun createNearbyServiceMarker(context: Context, category: NearbyCategory): BitmapDrawable {
+    val density = context.resources.displayMetrics.density
+    fun dp(value: Float) = value * density
+    val size = dp(44f)
+    val bitmap = Bitmap.createBitmap(size.toInt(), size.toInt(), Bitmap.Config.ARGB_8888)
+    bitmap.density = context.resources.displayMetrics.densityDpi
+    val canvas = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val center = size / 2f
+    val color = when (category) {
+        NearbyCategory.FUEL -> Color.parseColor("#22D3EE")
+        NearbyCategory.RESTAURANT -> Color.parseColor("#FB923C")
+        NearbyCategory.CAR_SERVICE -> Color.parseColor("#A78BFA")
+        NearbyCategory.HOSPITAL -> Color.parseColor("#FB7185")
+    }
+    paint.color = withAlpha(color, 90)
+    canvas.drawCircle(center, center, dp(21f), paint)
+    paint.color = Color.parseColor("#0B1020")
+    canvas.drawCircle(center, center, dp(15f), paint)
+    paint.color = color
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = dp(2.5f)
+    canvas.drawCircle(center, center, dp(14f), paint)
+    paint.style = Paint.Style.FILL
+    paint.textAlign = Paint.Align.CENTER
+    paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    paint.textSize = dp(14f)
+    val letter = when (category) {
+        NearbyCategory.FUEL -> "F"
+        NearbyCategory.RESTAURANT -> "R"
+        NearbyCategory.CAR_SERVICE -> "C"
+        NearbyCategory.HOSPITAL -> "H"
+    }
+    val metrics = paint.fontMetrics
+    canvas.drawText(letter, center, center - (metrics.ascent + metrics.descent) / 2f, paint)
     return BitmapDrawable(context.resources, bitmap)
 }
 

@@ -1,10 +1,12 @@
 package com.example.convoy.repository
 
 import android.content.Context
+import com.example.convoy.BuildConfig
 import com.example.convoy.model.Convoy
 import com.example.convoy.model.ConvoyMember
 import com.example.convoy.model.ConvoyRole
 import com.example.convoy.model.Destination
+import com.example.convoy.model.DestinationStop
 import com.example.convoy.model.MemberLocation
 import com.example.convoy.model.User
 import com.google.firebase.database.DataSnapshot
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.CancellationException
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -250,13 +253,63 @@ object ConvoyRepository {
         db.reference.child("convoys").child(convoyId).addValueEventListener(activeValueEventListener!!)
     }
 
-    fun setDestination(convoyId: String, destination: Destination) {
-        val current = _activeConvoy.value ?: return
-        val updated = current.copy(destination = destination)
-        _activeConvoy.value = updated
-        LocalDatabase.saveConvoy(updated)
+    suspend fun setDestination(convoyId: String, destination: Destination): Result<Unit> {
+        val current = _activeConvoy.value
+            ?: return Result.failure(IllegalStateException("No active convoy"))
+        if (current.convoyId != convoyId) {
+            return Result.failure(IllegalStateException("The active convoy changed"))
+        }
+        return try {
+            val database = firebaseDb
+            if (database == null && BuildConfig.FIREBASE_CONFIGURED) {
+                return Result.failure(IllegalStateException("Firebase database is unavailable"))
+            }
+            database?.reference?.child("convoys")?.child(convoyId)?.child("destination")
+                ?.setValue(destination)?.awaitDatabase()
+            _activeConvoy.value?.takeIf { it.convoyId == convoyId }?.let { latest ->
+                val updated = latest.copy(destination = destination)
+                _activeConvoy.value = updated
+                LocalDatabase.saveConvoy(updated)
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(e)
+        }
+    }
 
-        firebaseDb?.reference?.child("convoys")?.child(convoyId)?.child("destination")?.setValue(destination)
+    suspend fun clearDestination(convoyId: String): Result<Unit> {
+        val current = _activeConvoy.value
+            ?: return Result.failure(IllegalStateException("No active convoy"))
+        if (current.convoyId != convoyId) {
+            return Result.failure(IllegalStateException("The active convoy changed"))
+        }
+        return try {
+            val database = firebaseDb
+            if (database == null && BuildConfig.FIREBASE_CONFIGURED) {
+                return Result.failure(IllegalStateException("Firebase database is unavailable"))
+            }
+            database?.reference?.child("convoys")?.child(convoyId)?.child("destination")
+                ?.removeValue()?.awaitDatabase()
+            _activeConvoy.value?.takeIf { it.convoyId == convoyId }?.let { latest ->
+                val updated = latest.copy(destination = null)
+                _activeConvoy.value = updated
+                LocalDatabase.saveConvoy(updated)
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addDestinationStop(convoyId: String, stop: DestinationStop): Result<Unit> {
+        val destination = _activeConvoy.value?.destination
+            ?: return Result.failure(IllegalStateException("Set a convoy destination first"))
+        if (destination.stops.any { it.stopId == stop.stopId }) {
+            return Result.failure(IllegalArgumentException("This stop has already been added"))
+        }
+        return setDestination(convoyId, destination.copy(stops = destination.stops + stop))
     }
 
     fun updateMemberLocation(convoyId: String, userId: String, location: MemberLocation) {

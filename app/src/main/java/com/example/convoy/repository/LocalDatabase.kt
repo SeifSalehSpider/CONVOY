@@ -6,7 +6,9 @@ import com.example.convoy.model.Convoy
 import com.example.convoy.model.ConvoyMember
 import com.example.convoy.model.ConvoyRole
 import com.example.convoy.model.Destination
+import com.example.convoy.model.DestinationStop
 import com.example.convoy.model.MemberLocation
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -100,6 +102,17 @@ internal fun convoyToJson(convoy: Convoy): String {
             put("name", d.name)
             put("address", d.address)
             put("updatedBy", d.updatedBy)
+            put("stops", JSONArray().apply {
+                d.stops.forEach { stop ->
+                    put(JSONObject().apply {
+                        put("stopId", stop.stopId)
+                        put("name", stop.name)
+                        put("address", stop.address)
+                        put("latitude", stop.latitude)
+                        put("longitude", stop.longitude)
+                    })
+                }
+            })
         })
     }
     val members = JSONObject()
@@ -157,12 +170,28 @@ internal fun convoyFromJson(json: String): Convoy? {
             }
         }
         val destination = root.optJSONObject("destination")?.let { d ->
+            val stops = buildList {
+                val jsonStops = d.optJSONArray("stops") ?: JSONArray()
+                for (index in 0 until jsonStops.length()) {
+                    val stop = jsonStops.optJSONObject(index) ?: continue
+                    add(
+                        DestinationStop(
+                            stopId = stop.optString("stopId", ""),
+                            name = stop.optString("name", ""),
+                            address = stop.optString("address", ""),
+                            latitude = stop.optDouble("latitude", 0.0),
+                            longitude = stop.optDouble("longitude", 0.0)
+                        )
+                    )
+                }
+            }
             Destination(
                 latitude = d.optDouble("latitude", 0.0),
                 longitude = d.optDouble("longitude", 0.0),
                 name = d.optString("name", ""),
                 address = d.optString("address", ""),
-                updatedBy = d.optString("updatedBy", "")
+                updatedBy = d.optString("updatedBy", ""),
+                stops = stops
             )
         }
         Convoy(
